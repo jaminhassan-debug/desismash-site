@@ -522,3 +522,31 @@ body.is-prelaunch .hero .status{display:none}
 .pill.outline:hover{background:var(--brand);color:#fff}
 
 .card.soon{opacity:.8}.card.soon .shot img{filter:grayscale(.6)}.soon-badge{position:absolute;top:10px;left:10px;z-index:2;background:#111;color:#fff;border:1px solid var(--brand);border-radius:999px;padding:4px 12px;font:600 .8rem/1.2 inherit;letter-spacing:.02em}
+
+/* ---- Calmer home page (less to scan before ordering) ---- */
+.stories-wrap[hidden]{display:none}
+#chips{display:none}                                  /* only 7 burgers are on sale: a filter row just adds noise */
+.hero .ghost-white{display:none}                      /* one clear action in the hero: Pre-order now */
+.band-grey.slim{padding:14px 0}
+.band-grey.slim h2{font-size:1.15rem;margin:0 0 2px}
+.band-grey.slim p{margin:0;font-size:.95rem}
+.band-grey.slim .apps{display:none}                   /* delivery-app tiles return when the apps go live */
+.heat-wrap{margin:0 0 14px}
+.heat-wrap>summary{cursor:pointer;font-weight:700;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--grey);list-style:none}
+.heat-wrap>summary::-webkit-details-marker{display:none}
+.heat-wrap>summary::after{content:" +";color:var(--brand)}
+.heat-wrap[open]>summary::after{content:" \2212"}
+.heat-wrap .heat-guide{margin-top:8px}
+.soon-wrap{margin-top:18px}
+.soon-wrap>summary{cursor:pointer;font-weight:700;padding:12px 16px;border:1px dashed var(--line);border-radius:12px;list-style:none}
+.soon-wrap>summary::-webkit-details-marker{display:none}
+.soon-wrap>summary::after{content:" +";color:var(--brand)}
+.soon-wrap[open]>summary::after{content:" \2212"}
+.soon-wrap .cards{margin-top:14px}
+@media(max-width:640px){
+  .days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .day{padding:10px 6px;min-width:0}
+  .day b{font-size:1.05rem}
+  .day span{font-size:.85rem}
+  .day small{display:none}
+}

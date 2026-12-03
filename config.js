@@ -89,7 +89,7 @@ window.DESI = {
   recommended: ["og", "naga"],
 
   // This week's headline burger (menu id). Used on the home banner and the post kit.
-  special: "naga",
+  special: "",   // a "this week's special" card in the hero. Empty = none (the hero is kept short). Set a burger id to show one.
 
   // Round "story" shortcuts above the menu. Ids are burger ids, icon is one of: burger, flame, leaf, stack, onion.
   // Swap these for your real top sellers once you have a few weekends of orders.
@@ -134,7 +134,7 @@ window.DESI = {
   // Free changes a customer can ask for. Each burger lists its "sauces" and its other "remove" items (toppings, cheese).
   customise: { noteMax: 80 },
 
-  fries: ["Masala dust", "Peri-peri", "Sea salt"],
+  fries: ["Peri-peri", "Sea salt"],
   sauces: ["OG House", "Fiery Naga Mayo", "Mint-Coriander Chutney", "Roasted Garlic Aioli", "Smoky BBQ Glaze"],
   cans: ["Coke Zero", "Rubicon Mango"],
 
