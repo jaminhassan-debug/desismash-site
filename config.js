@@ -34,12 +34,12 @@ window.DESI = {
   // Distance is a straight line from your postcode to theirs, multiplied by roadFactor to approximate
   // the drive. Use 1.2 for typical Leicester streets, or 1 for pure straight-line miles.
   roadFactor: 1.2,
+  // Delivery is limited to 1 mile for now and is free. To open up further, add bands here, for example
+  // { maxMiles: 2, fee: 2.5 }, { maxMiles: 3, fee: 5 }, and update deliveryArea below.
   deliveryBands: [
-    { maxMiles: 1, fee: 0 },
-    { maxMiles: 2, fee: 2.5 },
-    { maxMiles: 3, fee: 5 }
+    { maxMiles: 1, fee: 0 }
   ],
-  deliveryArea: "Delivery within 3 miles of our Leicester kitchen. Free under 1 mile, £2.50 from 1 to 2 miles, £5 from 2 to 3 miles. Collection is always free.",
+  deliveryArea: "Delivery is free within 1 mile of our Leicester kitchen for now. Anywhere else, please collect. Collection is always free.",
 
   // Turn items off for the weekend: list menu ids or side ids, e.g. ["truffle", "paneer"].
   soldOut: [],
@@ -65,7 +65,7 @@ window.DESI = {
   // and the site says delivery through the delivery apps is coming soon. Set on: true to offer our own delivery again
   // (see README, "Collection only mode"). This overrides the delivery switch on the kitchen screen.
   delivery: {
-    on: false,
+    on: true,   // true = our own delivery is offered (within the bands above, currently 1 mile only); false = collection only
     note: "Collection only for now. Delivery through the delivery apps is coming soon."
   },
 
@@ -136,7 +136,7 @@ window.DESI = {
 
   fries: ["Masala dust", "Peri-peri", "Sea salt"],
   sauces: ["OG House", "Fiery Naga Mayo", "Mint-Coriander Chutney", "Roasted Garlic Aioli", "Smoky BBQ Glaze"],
-  cans: ["Coke", "Diet Coke", "Fanta", "Rubicon Mango", "Water"],
+  cans: ["Coke Zero", "Rubicon Mango"],
 
   sides: [
     { id: "fries",   name: "Seasoned skin-on fries",  price: 2.50, desc: "200g, your choice of seasoning.", choose: "fries" },

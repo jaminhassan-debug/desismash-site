@@ -407,7 +407,7 @@
     try { k = await kitchenCoords(); } catch (e) { return { ok: false, msg: 'Could not check the distance right now. Message us on WhatsApp for a quote.' }; }
     const miles = haversine(k, { lat: res.json.result.latitude, lng: res.json.result.longitude }) * C.roadFactor;
     const fee = feeFor(miles);
-    if (fee === null) return { ok: false, pc, miles, msg: prettyPc(pc) + ' is about ' + miles.toFixed(1) + ' miles away. We deliver up to ' + bandMax() + ' miles. Collection is free.' };
+    if (fee === null) return { ok: false, pc, miles, msg: prettyPc(pc) + ' is about ' + miles.toFixed(1) + ' miles away. We deliver up to ' + bandMax() + (bandMax() === 1 ? ' mile' : ' miles') + ' for now. Collection is free.' };
     return { ok: true, pc, miles, fee, msg: prettyPc(pc) + ': about ' + miles.toFixed(1) + ' miles. Delivery ' + (fee === 0 ? 'is free.' : fee ? money(fee) + '.' : '') };
   }
   async function runCheck(input, out, btn) {
@@ -754,15 +754,15 @@
   // [collection-only wording, wording when we offer delivery]. The page HTML already holds the collection-only wording.
   const COPY = {
     'hero-lead': ['Chef-led smash burgers in Leicester and Glenfield with 25 years of spice work behind every patty. Pick Original or Desi, beef or chicken, then collect from our Leicester kitchen.', 'Chef-led smash burgers in Leicester and Glenfield with 25 years of spice work behind every patty. Pick Original or Desi, beef or chicken, then collect or get it delivered.'],
-    'delivery-h': ['Delivery coming soon', 'Get burgers delivered near you'],
-    'delivery-p': ['We are collection only for now. Delivery through the delivery apps is coming soon.', 'Order direct for the best price, or find us on your favourite delivery app.'],
+    'delivery-h': ['Delivery coming soon', 'Free delivery within 1 mile'],
+    'delivery-p': ['We are collection only for now. Delivery through the delivery apps is coming soon.', 'For now we deliver free within 1 mile of our Leicester kitchen. Enter your postcode to check you are in range. Anywhere else, please collect.'],
     'how-p': ['Collect from our Leicester kitchen. Pre-order for any open slot this weekend.', 'Collect from our Leicester kitchen or have it delivered. Pre-order for any open slot this weekend.'],
     'how-pay': ['Your order lands in our WhatsApp. We message you to confirm: reply YES and it is booked. Pay when you collect.', 'Your order lands in our WhatsApp. We message you to confirm: reply YES and it is booked. Pay on collection or delivery.'],
     'faq-pay': ['You pay when you collect. Your order is booked once Chef Hass messages you on WhatsApp and you reply YES.', 'You pay on collection or delivery. Your order is booked once Chef Hass messages you on WhatsApp and you reply YES.'],
     'send-note': ['You pay when you collect. Your order is booked once Chef Hass messages you on WhatsApp and you reply YES.', 'You pay on collection or delivery. Your order is booked once Chef Hass messages you on WhatsApp and you reply YES.'],
-    'faq-where': ['DesiSmash cooks chef-made smash burgers every Friday, Saturday and Sunday from 5 pm. Pre-order on this website and collect for free from our Leicester kitchen. Delivery through the delivery apps is coming soon.', 'DesiSmash cooks chef-made smash burgers every Friday, Saturday and Sunday from 5 pm. Pre-order on this website, then collect for free or choose delivery within 3 miles of our Leicester kitchen. Enter your postcode in the delivery calculator to check Glenfield and nearby areas.']
+    'faq-where': ['DesiSmash cooks chef-made smash burgers every Friday, Saturday and Sunday from 5 pm. Pre-order on this website and collect for free from our Leicester kitchen. Delivery through the delivery apps is coming soon.', 'DesiSmash cooks chef-made smash burgers every Friday, Saturday and Sunday from 5 pm. Pre-order on this website, then collect for free or choose free delivery within 1 mile of our Leicester kitchen. Enter your postcode in the delivery calculator to check you are in range.']
   };
-  const VAL_DEL = ['<b>Delivery coming soon</b><span>Collection only for now. Delivery through the delivery apps is coming soon.</span>', '<b>Delivery near you</b><span>We deliver within 3 miles of our kitchen, priced by distance. Enter your postcode in the <a href="#how">delivery calculator</a> to check Glenfield and nearby areas.</span>'];
+  const VAL_DEL = ['<b>Delivery coming soon</b><span>Collection only for now. Delivery through the delivery apps is coming soon.</span>', '<b>Delivery near you</b><span>We deliver free within 1 mile of our kitchen for now. Enter your postcode in the <a href="#how">delivery calculator</a> to check you are in range.</span>'];
   function applyCopy(on) {
     const i = on ? 1 : 0;
     Object.keys(COPY).forEach((id) => { const el = $(id); if (el) el.textContent = COPY[id][i]; });
