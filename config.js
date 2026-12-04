@@ -11,9 +11,9 @@ window.DESI = {
 
   // Public links. Empty strings show "Coming soon".
   social: {
-    instagram: "",   // e.g. "https://instagram.com/desismash.hass"
+    instagram: "https://www.instagram.com/desismashburgers/",
     tiktok: "",      // e.g. "https://tiktok.com/@desismash.hass"
-    facebook: ""
+    facebook: "https://www.facebook.com/people/Desi-Smash-By-Chef-Hass/61595411094099/"
   },
   apps: {
     uberEats: "",    // paste your store link once approved
