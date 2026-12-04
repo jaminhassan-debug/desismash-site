@@ -333,18 +333,27 @@
   function renderChips() {
     $('chips').innerHTML = FILTERS.map(([k, l]) => '<button class="chip" role="tab" data-f="' + k + '" aria-selected="' + (filter === k) + '">' + l + '</button>').join('');
   }
+  function burgerCard(b) {
+    const t = C.tiers[b.tier], soon = isSoon(b.id), sold = isOff(b.id);
+    return '<article class="card' + (sold ? ' sold' : '') + (soon ? ' soon' : '') + '">' +
+      '<div class="shot">' + (soon ? '<span class="soon-badge">Coming soon</span>' : '') + ((C.recommended || []).includes(b.id) ? '<span class="rec">★ Chef Hass recommends</span>' : '') + (INFO && INFO.burgers[b.id] ? '<button type="button" class="info-btn" data-info="' + b.id + '" aria-label="Calorie and protein estimates and allergens for ' + esc(b.name) + '" title="Estimates and allergens">i</button>' : '') + '<img src="images/' + b.id + '.jpg' + IV + '" alt="' + esc(b.name) + '" width="560" height="420" loading="lazy" decoding="async"></div>' +
+      '<h3>' + esc(b.name) + '</h3>' +
+      '<div class="meta"><span class="tag">' + t.name + '</span>' + (b.veg ? '<span class="tag veg">Vegetarian</span>' : '') + heatHtml(b.heat) + '</div>' +
+      '<p>' + esc(b.desc) + '</p>' +
+      '<div class="foot"><span class="price">' + money(t.burger) + '<small>meal ' + money(t.meal) + '</small></span>' +
+      '<button class="btn primary" data-burger="' + b.id + '"' + (sold ? ' disabled' : '') + '>' + (soon ? 'Coming soon' : sold ? 'Sold out' : prelaunch() && !preorderOn() ? 'Coming soon' : isClosed() ? 'Closed' : addLabel()) + '</button></div></article>';
+  }
   function renderBurgers() {
-    const list = C.burgers.filter((b) => filter === 'all' || (filter === 'veg' ? b.veg : String(b.tier) === filter)).sort((x, y) => isSoon(x.id) - isSoon(y.id));
-    $('burger-grid').innerHTML = list.map((b) => {
-      const t = C.tiers[b.tier], soon = isSoon(b.id), sold = isOff(b.id);
-      return '<article class="card' + (sold ? ' sold' : '') + (soon ? ' soon' : '') + '">' +
-        '<div class="shot">' + (soon ? '<span class="soon-badge">Coming soon</span>' : '') + ((C.recommended || []).includes(b.id) ? '<span class="rec">★ Chef Hass recommends</span>' : '') + (INFO && INFO.burgers[b.id] ? '<button type="button" class="info-btn" data-info="' + b.id + '" aria-label="Calorie and protein estimates and allergens for ' + esc(b.name) + '" title="Estimates and allergens">i</button>' : '') + '<img src="images/' + b.id + '.jpg' + IV + '" alt="' + esc(b.name) + '" width="560" height="420" loading="lazy" decoding="async"></div>' +
-        '<h3>' + esc(b.name) + '</h3>' +
-        '<div class="meta"><span class="tag">' + t.name + '</span>' + (b.veg ? '<span class="tag veg">Vegetarian</span>' : '') + heatHtml(b.heat) + '</div>' +
-        '<p>' + esc(b.desc) + '</p>' +
-        '<div class="foot"><span class="price">' + money(t.burger) + '<small>meal ' + money(t.meal) + '</small></span>' +
-        '<button class="btn primary" data-burger="' + b.id + '"' + (sold ? ' disabled' : '') + '>' + (soon ? 'Coming soon' : sold ? 'Sold out' : prelaunch() && !preorderOn() ? 'Coming soon' : isClosed() ? 'Closed' : addLabel()) + '</button></div></article>';
-    }).join('');
+    const list = C.burgers.filter((b) => filter === 'all' || (filter === 'veg' ? b.veg : String(b.tier) === filter));
+    // Burgers on sale first; "coming soon" burgers are tucked into a closed group under the menu so they do not crowd it.
+    const live = list.filter((b) => !isSoon(b.id)), soon = list.filter((b) => isSoon(b.id));
+    $('burger-grid').innerHTML = live.map(burgerCard).join('');
+    const sw = $('soon-wrap');
+    if (sw) {
+      sw.hidden = !soon.length;
+      $('soon-sum').textContent = 'Coming soon: ' + soon.length + ' more burger' + (soon.length === 1 ? '' : 's');
+      $('soon-grid').innerHTML = soon.map(burgerCard).join('');
+    }
   }
   function renderSides() {
     $('side-grid').innerHTML = C.sides.map((s) => {
@@ -857,7 +866,7 @@
     const cg = document.querySelector('#cartbar-btn .go'); if (cg) cg.textContent = 'View pre-order';
     const sb = $('send'); if (sb) sb.textContent = 'Send pre-order on WhatsApp';
   }
-  if (preorderOn()) { $('announce').textContent = 'Pre-orders open for launch weekend. We open ' + ((C.launch && C.launch.label) || 'soon') + '.' + (C.announcement ? ' ' + C.announcement : ''); $('announce').hidden = false; startLaunch(); }
+  if (preorderOn()) { $('announce').textContent = C.announcement || ('Pre-orders open. We open ' + ((C.launch && C.launch.label) || 'soon') + '.'); $('announce').hidden = false; startLaunch(); }
   else if (prelaunch()) { $('announce').textContent = launchMsg() + (C.announcement ? ' ' + C.announcement : ''); $('announce').hidden = false; document.body.classList.add('is-closed', 'is-prelaunch'); startLaunch(); }
   else if (isClosed()) { $('announce').textContent = closedMsg(); $('announce').hidden = false; document.body.classList.add('is-closed'); }
   else if (C.announcement) { $('announce').textContent = C.announcement; $('announce').hidden = false; }
