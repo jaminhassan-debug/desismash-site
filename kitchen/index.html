@@ -25,7 +25,8 @@ h1,h2,h3{margin:0;font-weight:700;text-transform:uppercase;letter-spacing:.02em}
 
 /* login */
 .login{min-height:100%;display:grid;place-items:center;padding:20px}
-.login form{width:min(380px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.login form,.login #reset-form{width:min(380px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.login form[hidden]{display:none}
 .login h1{font-size:2rem}
 .login h1 span{color:var(--brand)}
 .login label{display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
@@ -211,6 +212,15 @@ tr.click:hover td{background:#241f1c}
     <p class="msg" id="login-msg" role="alert" hidden></p>
     <button class="btn p" type="submit" id="signin">Sign in</button>
     <button class="btn" type="button" id="signup">Create account</button>
+    <button class="btn" type="button" id="forgot">Forgot password?</button>
+  </form>
+  <form id="reset-form" hidden>
+    <h1>Desi<span>Smash</span> Kitchen</h1>
+    <p class="msg" style="color:var(--muted)">Choose a new password (at least 10 characters).</p>
+    <label>New password<input id="new-password" type="password" autocomplete="new-password" required minlength="10"></label>
+    <label>Repeat new password<input id="new-password2" type="password" autocomplete="new-password" required minlength="10"></label>
+    <p class="msg" id="reset-msg" role="alert" hidden></p>
+    <button class="btn p" type="submit" id="reset-save">Save new password</button>
   </form>
 </section>
 
