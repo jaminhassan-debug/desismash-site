@@ -61,6 +61,28 @@
     $('login-msg').textContent = error ? error.message : 'Account created. Check your email to confirm it, then sign in. You also need to be added to the staff list.';
     $('login-msg').hidden = false;
   });
+  // Forgotten password: email a reset link, then let the person choose a new password when they come back through it.
+  $('forgot').addEventListener('click', async () => {
+    const em = $('email').value.trim(), m = $('login-msg');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) { m.textContent = 'Type your email above first, then press Forgot password again.'; m.hidden = false; return; }
+    await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/kitchen/' });
+    // Same message whether or not the email has an account, so it cannot be used to find out who has one.
+    m.textContent = 'If that email has an account, a reset link is on its way. Open it on this device, then choose a new password.';
+    m.hidden = false;
+  });
+  function showReset() { $('app').hidden = true; $('login-form').hidden = true; $('login').hidden = false; $('reset-form').hidden = false; }
+  $('reset-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const a = $('new-password').value, b = $('new-password2').value, m = $('reset-msg');
+    m.hidden = false;
+    if (a !== b) { m.textContent = 'The two passwords do not match.'; return; }
+    if (a.length < 10) { m.textContent = 'Use at least 10 characters.'; return; }
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) { m.textContent = error.message; return; }
+    history.replaceState(null, '', location.pathname);
+    $('reset-form').hidden = true; $('login-form').hidden = false; $('new-password').value = $('new-password2').value = '';
+    enter();
+  });
   $('signout').addEventListener('click', async () => { await sb.auth.signOut(); if (channel) sb.removeChannel(channel); showLogin(); });
 
   function applyRole() {
@@ -537,6 +559,7 @@
     }
   });
 
-  sb.auth.onAuthStateChange(() => {});
-  enter();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') showReset(); });
+  // Arriving from a reset email: ask for the new password first, do not open the board yet.
+  if (/type=recovery/.test(location.hash)) showReset(); else enter();
 })();
