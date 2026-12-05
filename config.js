@@ -162,7 +162,7 @@ window.DESI = {
     extra: {},                       // e.g. { access_key: "..." } for Web3Forms
     freePdf: "downloads/Desi-Smash-Starter-Recipe.pdf",
     privacyUrl: "privacy.html",
-    contactEmail: ""                 // shown on the privacy page
+    contactEmail: "chefhass@desismash.co.uk"   // shown on the privacy page and terms
   },
 
   // Things people can buy for home. Prices here are placeholders: set your own.
