@@ -1,4 +1,33 @@
 User-agent: *
 Allow: /
+Disallow: /kitchen/
+Disallow: /social/
+Disallow: /post-kit.html
+
+# Our recipes, photos and text are not for training AI models.
+# (Search crawlers such as Googlebot and Bingbot stay allowed, so people can still find us.)
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: Meta-ExternalAgent
+Disallow: /
 
 Sitemap: https://www.desismash.co.uk/sitemap.xml
