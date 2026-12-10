@@ -1,5 +1,7 @@
 # DesiSmash website and ordering
 
+> **Copyright and licence.** Copyright (c) 2026 DesiSmash by Chef Hass. All rights reserved. This repository is public so the website can be hosted on GitHub Pages; that does not give anyone permission to copy, reuse or redistribute the code, recipes, photos, text or brand. See `LICENSE`.
+
 A free static site. No server, no monthly fees, no framework.
 
 | File | What it is |
