@@ -61,6 +61,12 @@ window.DESI = {
   // Closed weekend switch. Set on: true to stop orders and show the message everywhere. Change back to false to reopen.
   closed: { on: false, message: "We are closed this weekend. Back next Friday at 5 pm." },
 
+  // Close single days without closing the whole site. Put dates here as "YYYY-MM-DD" (UK dates). On those days no slots are
+  // offered and the page says the kitchen is closed today, but pre-orders for the other days still work. A date in the past
+  // does nothing, so there is nothing to switch back on.
+  closedDates: ["2026-12-12"],
+  closedDateMessage: "The kitchen is closed today. You can still pre-order for another day.",
+
   // Delivery switch. on: false means COLLECTION ONLY: the delivery option, address form and fee calculator are hidden
   // and the site says delivery through the delivery apps is coming soon. Set on: true to offer our own delivery again
   // (see README, "Collection only mode"). This overrides the delivery switch on the kitchen screen.
