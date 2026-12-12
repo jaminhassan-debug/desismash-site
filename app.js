@@ -27,6 +27,16 @@
   }
   const toMins = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
   const fmtTime = (mins) => { const h = Math.floor(mins / 60), m = mins % 60; const ap = h >= 12 ? 'pm' : 'am'; return ((h + 11) % 12 + 1) + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + ap; };
+  // Dates the kitchen is shut (config.js: closedDates, "YYYY-MM-DD"). Those days are not offered for ordering and
+  // today shows "closed today". They expire by themselves: a past date has no effect.
+  const dateKey = (y, m, d) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  const isClosedDate = (y, m, d) => (C.closedDates || []).includes(dateKey(y, m, d));
+  const closedToday = () => { const n = londonNow(); return isClosedDate(n.y, n.m, n.d); };
+  function showClosedToday() {
+    if (!closedToday() || isClosed()) return;
+    const a = $('announce'); if (!a) return;
+    a.textContent = C.closedDateMessage || 'The kitchen is closed today. You can still pre-order for another day.'; a.hidden = false;
+  }
   const clock = (mins) => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
 
   function openDays(count) {
@@ -39,6 +49,7 @@
       const dow = dt.getUTCDay();
       const h = C.hours[dow];
       if (!h) continue;
+      if (isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) continue;
       if (!pre && off === 0 && now.mins + C.minLeadMinutes > toMins(C.lastOrderTime)) continue;
       out.push({ off, dow, date: dt, open: toMins(h[0]), close: toMins(h[1]), today: !pre && off === 0, launchDay: pre && off === 0, launchMins: now.mins });
     }
@@ -62,6 +73,14 @@
     if (prelaunch() && !preorderOn()) { el.className = 'status closed'; el.textContent = 'Coming soon'; return; }
     if (isClosed()) { el.className = 'status closed'; el.textContent = closedMsg(); return; }
     const now = londonNow();
+    if (isClosedDate(now.y, now.m, now.d)) {
+      el.className = 'status closed';
+      for (let off = 1; off < 15; off++) {
+        const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + off)), d = dt.getUTCDay();
+        if (C.hours[d] && !isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) { el.textContent = 'Closed today · opens ' + DOWFULL[d] + ' at ' + fmtTime(toMins(C.hours[d][0])) + ' · pre-order now'; return; }
+      }
+      el.textContent = 'Closed today'; return;
+    }
     const dow = new Date(Date.UTC(now.y, now.m - 1, now.d)).getUTCDay();
     const h = C.hours[dow];
     el.className = 'status';
@@ -804,6 +823,7 @@
       $('area').textContent = 'Delivery: ' + C.deliveryArea;
       if (!isClosed() && !preorderOn()) { if (C.announcement) { $('announce').textContent = C.announcement; $('announce').hidden = false; } else { $('announce').hidden = true; } }
     }
+    showClosedToday();
     renderCart();
   }
   async function loadSettings() {
@@ -870,6 +890,7 @@
   else if (prelaunch()) { $('announce').textContent = launchMsg() + (C.announcement ? ' ' + C.announcement : ''); $('announce').hidden = false; document.body.classList.add('is-closed', 'is-prelaunch'); startLaunch(); }
   else if (isClosed()) { $('announce').textContent = closedMsg(); $('announce').hidden = false; document.body.classList.add('is-closed'); }
   else if (C.announcement) { $('announce').textContent = C.announcement; $('announce').hidden = false; }
+  showClosedToday();
   $('join').href = C.whatsapp ? 'https://wa.me/' + C.whatsapp.replace(/\D/g, '') + '?text=' + encodeURIComponent('Hi Chef Hass, add me to the DesiSmash drop list') : '#';
   if (!C.whatsapp) $('join').setAttribute('aria-disabled', 'true');
   renderStatus(); setInterval(renderStatus, 60000);
