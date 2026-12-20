@@ -32,7 +32,7 @@
   let wake = null;
   function keepAwake() { try { if (navigator.wakeLock && !$('app').hidden) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); } catch (e) { /* optional */ } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-  function showLogin(msg) { editor.close(); finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
+  function showLogin(msg) { editor.close(); rates = null; finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
   async function enter() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return showLogin();
@@ -122,10 +122,11 @@
       });
     }
     const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 60).toISOString();
-    const [o, c, ledger] = await Promise.all([
+    const [o, c, ledger, pricing] = await Promise.all([
       sb.from('orders').select('*, customers(name,phone,email,marketing_consent), order_items(*)').gte('created_at', since).order('slot_at', { ascending: true }).limit(1000),
       can('customers') ? sb.from('customer_summary').select('*').order('last_order_at', { ascending: false, nullsFirst: false }).limit(2000) : Promise.resolve({ data: [] }),
-      sb.from('kitchen_costs').select('order_id,pennies,orders!inner(created_at)').gte('orders.created_at',since).limit(1000)
+      sb.from('kitchen_costs').select('order_id,pennies,orders!inner(created_at)').gte('orders.created_at',since).limit(1000),
+      sb.from('kitchen_estimate_rates').select('pennies').eq('version',1).single()
     ]);
     if (o.error) {
       toast('Could not load orders: ' + o.error.message);
@@ -135,6 +136,7 @@
       costs = null;
       return;
     }
+    rates = pricing.data?.pennies ?? null;
     costs = ledger.error ? null : new Map(ledger.data.map(x => [String(x.order_id),x.pennies]));
     orders = clean(o.data || []);
     customers = c.data || [];
@@ -298,26 +300,45 @@
     $('cooklist').innerHTML = rows.length ? rows.join('') : '<div class="empty">Nothing to cook.</div>';
   }
   // Sales follow Cash up: completed tickets, grouped by London service date.
-  let costs = null;
+  let costs = null, rates = null;
+  function estimateGoods(o) {
+    if (!rates || !o.order_items?.length) return null;
+    let total = 0;
+    for (const i of o.order_items) {
+      const id = i.menu_item_id;
+      let price = rates.unit[id] ?? (rates.base[i.patty] + rates.premium[id]);
+      if (i.meal) price += rates.meal;
+      for (const mod of i.mods || []) {
+        const key = mod.trim().toLowerCase();
+        if (key.startsWith('extra ')) price += rates.extra[key];
+      }
+      if (!Number.isInteger(price) || !(i.qty > 0)) return null;
+      total += price * i.qty;
+    }
+    return total;
+  }
+  const costFor = o => costs ? costs.get(String(o.id)) ?? estimateGoods(o) : null;
   const activeOrder = o => ['new','accepted','cooking','ready'].includes(o.status);
   const pounds = p => money(p / 100);
   function summary(list) {
     const done = list.filter(o => o.status === 'done');
     const sum = rows => rows.reduce((n,o) => n + Math.round(Number(o.total)*100), 0);
     const sales = sum(done);
-    const covered = done.filter(o => costs?.has(String(o.id)));
+    const covered = done.filter(o => costFor(o) !== null);
     const missing = done.length - covered.length;
-    const next = done.find(o => !costs?.has(String(o.id)));
+    const next = done.find(o => costFor(o) === null);
+    const estimated = covered.filter(o => !costs.has(String(o.id))).length;
     const scope = missing && covered.length ? ' · '+covered.length+' of '+done.length+' orders' : '';
     const known = costs && (!missing || covered.length);
-    const goods = done.reduce((n,o) => n + (costs?.get(String(o.id)) ?? 0), 0);
+    const goods = done.reduce((n,o) => n + (costFor(o) ?? 0), 0);
     const tile = (title,value) => '<div>'+title+'<strong>'+value+'</strong></div>';
     return '<div class="figures">'+tile('Sales · '+done.length+' done',pounds(sales))+
       tile('Cost of goods'+scope,known ? pounds(goods) : costs ? 'Add costs' : '—')+
       tile('Gross profit'+scope,known ? pounds(sum(covered)-goods) : costs ? 'Pending costs' : '—')+
       tile('Open orders',pounds(sum(list.filter(activeOrder))))+'</div>'+
+      (estimated ? '<p>Cost of goods and gross profit include estimates for '+estimated+' of '+done.length+' completed orders. Enter actual costs in Orders to override.</p>' : '')+
       (!costs ? '<p>Cost data unavailable. Check the Kitchen database setup.</p>' :
-       missing ? '<p>Costs missing for '+missing+' completed order(s). Profit includes only orders with saved costs.</p>'+
+       missing ? '<p>Costs missing for '+missing+' completed order(s). Profit includes only orders with known or estimated costs.</p>'+
          '<button type="button" class="btn p" data-edit="'+esc(next.id)+'">Add cost for #'+esc(next.number)+' · '+money(next.total)+'</button>' : '')+
       (orders.length >= 1000 ? '<p>Partial totals · 1,000 order limit reached.</p>' : '');
   }
@@ -363,7 +384,8 @@
     editForm('Order #'+o.number,itemsHtml(o)+'<p>Total '+money(o.total)+'</p>'+
       (activeOrder(o) ? '<label>Service time (UK)<input type="datetime-local" required id="edit-slot" value="'+slot+'"></label>'+
       '<label>Kitchen notes<textarea id="edit-notes" maxlength="1000">'+esc(o.notes)+'</textarea></label>' : '')+
-      '<label>Cost of goods for this order (£)<input id="edit-cost" type="number" min="0" max="99999" step="0.01" placeholder="Unknown" value="'+
+      (estimateGoods(o) !== null ? '<p>Estimated cost of goods '+pounds(estimateGoods(o))+' · applies when blank</p>' : '')+
+      '<label>Actual cost of goods for this order (£)<input id="edit-cost" type="number" min="0" max="99999" step="0.01" placeholder="Unknown" value="'+
       (previous === null ? '' : (previous/100).toFixed(2))+'"></label><small>Include ingredients and packaging. Leave blank if unknown.</small>', () => {
         const p = {id, previous, status:o.status, original:o.slot_at, before:o.notes ?? null,
           cost:$('edit-cost').value === '' ? null : Math.round($('edit-cost').valueAsNumber*100)};
@@ -449,7 +471,7 @@
       (list.length ? list.map((o) => '<tr><td><b>' + esc(o.number) + '</b></td><td>' + fmtD(o.slot_at) + '<br><span class="sub">' + fmtT(o.slot_at) + '</span></td><td>' + esc((o.customers || {}).name) + '<br><span class="sub">' + esc((o.customers || {}).phone) + '</span></td><td>' + esc(o.mode) + '</td><td>' +
         (o.order_items || []).map((i) => esc(i.qty) + '× ' + esc(i.name) + ((i.mods || []).length ? ' <span class="red">(' + esc(i.mods.join(', ')) + ')</span>' : '')).join('<br>') + '</td><td class="n">' + money(o.total) + '</td><td class="st-' + esc(o.status) + '">' + esc(o.status) + '</td><td>' +
         (costs && o.status !== 'cancelled' ? '<button class="btn sm" data-edit="'+esc(o.id)+'">'+
-          (costs.has(String(o.id)) ? pounds(costs.get(String(o.id)))+' · ' : '')+(activeOrder(o)?'Amend':'Cost')+'</button>' : '—')+'</td></tr>').join('')
+          (costs.has(String(o.id)) ? pounds(costs.get(String(o.id)))+' · ' : estimateGoods(o) !== null ? 'Est. '+pounds(estimateGoods(o))+' · ' : '')+(activeOrder(o)?'Amend':'Cost')+'</button>' : '—')+'</td></tr>').join('')
         : '<tr><td colspan="8" class="empty">No orders yet.</td></tr>') + '</tbody>';
   }
   let csort = { k: 'last_order_at', dir: -1 };
