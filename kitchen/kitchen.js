@@ -17,8 +17,8 @@
   const ALLERGY_RE = /allerg|nut|peanut|gluten|coeliac|celiac|dairy|lactose|sesame|egg|mustard|shellfish|fish|soy|intoleran/i;
   let role = 'owner', deliveryOn = true, confirmT = null, mf = 'all', staffRows = [];
   const PERM = {
-    owner:   { tabs: ['kitchen', 'orders', 'customers', 'cash', 'team'], totals: true, pay: true, delivery: true, customers: true },
-    manager: { tabs: ['kitchen', 'orders', 'customers', 'cash'], totals: true, pay: true, delivery: true, customers: true },
+    owner:   { tabs: ['kitchen', 'orders', 'customers', 'mail', 'cash', 'team'], totals: true, pay: true, delivery: true, customers: true },
+    manager: { tabs: ['kitchen', 'orders', 'customers', 'mail', 'cash'], totals: true, pay: true, delivery: true, customers: true },
     counter: { tabs: ['kitchen'], totals: true, pay: true, delivery: false, customers: false },
     kitchen: { tabs: ['kitchen'], totals: false, pay: false, delivery: false, customers: false },
     driver:  { tabs: ['kitchen'], totals: false, pay: true, delivery: false, customers: false }
@@ -32,7 +32,10 @@
   let wake = null;
   function keepAwake() { try { if (navigator.wakeLock && !$('app').hidden) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); } catch (e) { /* optional */ } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-  function showLogin(msg) { editor.close(); rates = null; finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
+  function showLogin(msg) {
+    overview=null;dirty=false;editMail(null);
+    for(const k of ['history','metrics','info','segment'])m(k).replaceChildren();
+    editor.close(); rates = null; finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
   async function enter() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return showLogin();
@@ -498,10 +501,12 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest('.tab');
     if (t) {
+      if(!can('tabs').includes(t.dataset.tab))return;
       tab = t.dataset.tab;
       document.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
-      ['kitchen', 'orders', 'customers', 'cash', 'team'].forEach((n) => { $('v-' + n).hidden = n !== tab; });
+      ['kitchen', 'orders', 'customers', 'mail', 'cash', 'team'].forEach((n) => { $('v-' + n).hidden = n !== tab; });
       if (tab === 'cash') { loadCashup(); return; }
+      if (tab === 'mail') { runMail('list'); return; }
       if (tab === 'team') { loadTeam(); return; }
       render(); return;
     }
@@ -740,6 +745,115 @@
       toast(error ? error.message : 'Role updated'); loadTeam();
     }
   });
+
+  const mail = document.createElement('section');
+  mail.id='v-mail'; mail.hidden=true;
+  $('v-team').before(mail);
+  document.querySelector('[data-tab=team]').insertAdjacentHTML('beforebegin','<button class="tab" hidden role="tab" data-tab="mail" aria-selected="false">Marketing</button>');
+  mail.innerHTML=`<style>
+  .tabs{flex-wrap:wrap}
+  #v-mail{max-width:1180px;margin:auto}
+  #v-mail .rowm{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  #v-mail .boxm{background:var(--card);border:1px solid var(--line);padding:18px;border-radius:16px;min-width:0}
+  #v-mail label{display:block;margin:12px 0;font-weight:bold}
+  #v-mail :is(input,select,textarea){display:block;margin-top:6px;width:100%;padding:12px;border:1px solid var(--line);background:#130f0e;color:#fff;border-radius:10px;font:inherit;font-weight:400}
+  #v-mail button:disabled{opacity:.48;cursor:default}
+  #m-preview{background:#fff5e9;color:#241913;font:17px/1.5 Arial;padding:28px;border-radius:14px;overflow-wrap:anywhere}
+  #m-preview p{white-space:pre-wrap}
+  #m-history button{width:100%;margin:4px 0;overflow-wrap:anywhere;text-align:left}
+  #m-status{color:var(--brand2);min-height:1.5em}
+  #m-work{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  @media(max-width:800px){#m-work{grid-template-columns:1fr}}
+  </style>
+  <div class="rowm"><h2>Email marketing</h2><div><button class="btn" id="m-refresh">Refresh</button> <button class="btn p" id="m-new">New campaign</button></div></div>
+  <div id="m-metrics" class="figures"></div><small id="m-info"></small>
+  <p role="status" id="m-status"></p>
+  <div id="m-work">
+  <div class="boxm"><div class="rowm"><b>Campaign editor</b><select aria-label="Start from template" id="m-template"><option value="">Choose a template</option><option>Weekend menu</option><option>Welcome</option><option>Win back</option></select></div>
+  <label>Audience<select id="m-segment"></select></label>
+  <label>Subject<input id="m-subject" maxlength="120" placeholder="Give your email a subject"></label>
+  <label>Message<textarea id="m-body" rows="7" maxlength="4000" placeholder="Write your message here"></textarea></label>
+  <div class="rowm"><button class="btn" id="m-save">Save draft</button><button class="btn" id="m-test">Test to myself</button><button class="btn p" id="m-send">Review &amp; send</button></div></div>
+  <div class="boxm"><b>Live preview</b><hr><div id="m-preview"><b style="color:#b63904">DESISMASH</b><h1 id="m-title"></h1><p id="m-copy"></p><p><a style="display:inline-block;padding:12px 22px;background:#ff820e;color:#19120e;border-radius:26px" href="https://www.desismash.co.uk/" target="_blank" rel="noopener">View the menu</a></p><small>DesiSmash by Chef Hass · You opted in to DesiSmash emails. <u>Unsubscribe</u></small></div></div></div>
+  <h3>Campaign history</h3><div id="m-history"></div>`;
+  const m=k=>$('m-'+k);
+  let overview=null, draft=null, dirty=false, busy=false;
+  const templates=[
+    ['Weekend menu','Your weekend smash fix','From the OG Smash to the Naga Firecracker, pick your favourite and check the latest collection and delivery slots.',0],
+    ['Welcome','Welcome to DesiSmash','Thanks for joining us. Explore our menu and find your first favourite. See you soon!\n\nChef Hass',3],
+    ['Win back','Fancy another smash?','It’s been a while. Come back for an old favourite or try something different this time.',2]
+  ];
+  function preview(){
+    m('title').textContent=m('subject').value||'Your subject';
+    m('copy').textContent=m('body').value||'Your email will appear here.';
+    const n=overview?.counts[m('segment').selectedIndex]||0;
+    m('send').textContent='Review & send ('+n+')';
+    m('send').disabled=busy||!overview?.ready||!n||n>25;
+    m('test').disabled=busy||!overview?.ready;
+    m('save').disabled=busy||!overview;
+  }
+  function editMail(c){
+    if(dirty&&!confirm('Discard unsaved changes?'))return;
+    draft=c?.state==='draft'?c:null;
+    m('subject').value=c?.subject||'';m('body').value=c?.body||'';
+    m('segment').value=c?.segment||'Everyone';
+    m('status').textContent=c&&!draft?'Editing a new copy.':'';
+    dirty=!!c&&!draft;preview();
+  }
+  async function callMail(body){
+    const r=await sb.functions.invoke('kitchen-mail',{body});
+    if(r.error||r.data?.error)throw Error(r.data?.error||'Marketing unavailable. Refresh and try again.');
+    return r.data;
+  }
+  async function refreshMail(){
+    const data=await callMail({action:'list'});
+    overview=data;
+    const prev=m('segment').value;
+    m('segment').replaceChildren(...data.segments.map((s,i)=>new Option(s+' · '+data.counts[i],s)));
+    if(prev)m('segment').value=prev;
+    m('metrics').innerHTML=data.segments.map((s,i)=>'<div>'+esc(s)+'<strong>'+data.counts[i]+'</strong></div>').join('');
+    m('info').textContent='Unique opted-in emails only · Up to 25 per campaign · '+(data.ready?'Sender configured. Send yourself a test first.':'Sending off. Set RESEND_API_KEY and MARKETING_FROM in Supabase Edge Function secrets.');
+    m('history').textContent=data.campaigns.length?'':'No campaigns yet. Save your first draft above.';
+    for(const c of data.campaigns){
+      const b=document.createElement('button');b.className='btn rowm';
+      b.innerHTML='<span>'+esc(c.subject)+' · '+esc(c.segment)+'</span><small>'+new Date(c.updated).toLocaleDateString('en-GB')+' · '+esc(c.state)+' · '+c.accepted+' accepted · '+c.failed+' unsuccessful · '+(c.state==='draft'?'Edit':'Copy')+'</small>';
+      b.onclick=()=>{editMail(c);m('subject').focus()};m('history').append(b);
+    }
+  }
+  async function runMail(action){
+    if(busy||!can('customers'))return;
+    busy=true;mail.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=true);
+    m('status').textContent='Working…';
+    let message='';
+    try{
+      if(action!=='list'){
+        const subject=m('subject').value.trim(),body=m('body').value.trim(),segment=m('segment').value;
+        if(!subject||!body)throw Error('Enter a subject and message.');
+        const count=overview.counts[m('segment').selectedIndex];
+        if(action==='send'&&!confirm('Send “'+subject+'” to '+count+' opted-in addresses in '+segment+' now? This cannot be undone.')){m('status').textContent='Send cancelled.';return}
+        draft=(await callMail({action:'save',id:draft?.id,updated:draft?.updated,subject,body,segment})).campaign;
+        dirty=false;message='Draft saved.';
+        if(action!=='save'){
+          const result=await callMail({action,id:draft.id,updated:draft.updated,confirm:count});
+          message=(action==='test'?'Test email':'Campaign')+' · '+result.accepted+' accepted by provider · '+result.failed+' unsuccessful.';
+          if(action==='send')editMail(null);
+        }
+      }
+      await refreshMail();m('status').textContent=message;
+    }catch(e){m('status').textContent=e.message}
+    finally{busy=false;mail.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=false);preview()}
+  }
+  mail.oninput=()=>{dirty=true;preview()};
+  m('template').onchange=()=>{
+    const t=templates.find(t=>t[0]===m('template').value);
+    if(t&&overview&&(!m('body').value||confirm('Replace the current subject and message?'))){
+      m('subject').value=t[1];m('body').value=t[2];m('segment').selectedIndex=t[3];dirty=true;preview();
+    }
+    m('template').value='';
+  };
+  m('new').onclick=()=>editMail(null);
+  m('refresh').onclick=()=>runMail('list');
+  for(const k of ['save','test','send'])m(k).onclick=()=>runMail(k);
 
   sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') showReset(); });
   // Arriving from a reset email: ask for the new password first, do not open the board yet.
