@@ -32,7 +32,7 @@
   let wake = null;
   function keepAwake() { try { if (navigator.wakeLock && !$('app').hidden) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); } catch (e) { /* optional */ } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-  function showLogin(msg) { $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
+  function showLogin(msg) { editor.close(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
   async function enter() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return showLogin();
@@ -47,6 +47,7 @@
     staffRows = staff || [];
     $('login').hidden = true; $('app').hidden = false;
     applyRole();
+    if (!can('tabs').includes(tab)) document.querySelector('[data-tab=kitchen]').click();
     await loadAll(); subscribe(); tick();
     keepAwake();
   }
@@ -121,11 +122,19 @@
       });
     }
     const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 60).toISOString();
-    const [o, c] = await Promise.all([
+    const [o, c, ledger] = await Promise.all([
       sb.from('orders').select('*, customers(name,phone,email,marketing_consent), order_items(*)').gte('created_at', since).order('slot_at', { ascending: true }).limit(1000),
-      can('customers') ? sb.from('customer_summary').select('*').order('last_order_at', { ascending: false, nullsFirst: false }).limit(2000) : Promise.resolve({ data: [] })
+      can('customers') ? sb.from('customer_summary').select('*').order('last_order_at', { ascending: false, nullsFirst: false }).limit(2000) : Promise.resolve({ data: [] }),
+      sb.from('kitchen_costs').select('order_id,pennies,orders!inner(created_at)').gte('orders.created_at',since).limit(1000)
     ]);
-    if (o.error) { toast('Could not load orders: ' + o.error.message); }
+    if (o.error) {
+      toast('Could not load orders: ' + o.error.message);
+      $('running').textContent = 'Order refresh failed. Totals unavailable.';
+      $('cash').textContent = 'Order refresh failed. Please reload.';
+      costs = null;
+      return;
+    }
+    costs = ledger.error ? null : new Map(ledger.data.map(x => [String(x.order_id),x.pennies]));
     orders = clean(o.data || []);
     customers = c.data || [];
     const newCount = orders.filter((x) => x.status === 'new').length;
@@ -283,16 +292,154 @@
     if (dips) rows.push('<div><span>Dip pots</span><b>' + dips + '</b></div>');
     $('cooklist').innerHTML = rows.length ? rows.join('') : '<div class="empty">Nothing to cook.</div>';
   }
+  // Sales follow Cash up: completed tickets, grouped by London service date.
+  let costs = null;
+  const activeOrder = o => ['new','accepted','cooking','ready'].includes(o.status);
+  const pounds = p => money(p / 100);
+  function summary(list) {
+    const done = list.filter(o => o.status === 'done');
+    const sum = rows => rows.reduce((n,o) => n + Math.round(Number(o.total)*100), 0);
+    const sales = sum(done);
+    const missing = done.filter(o => !costs?.has(String(o.id))).length;
+    const goods = done.reduce((n,o) => n + (costs?.get(String(o.id)) ?? 0), 0);
+    const tile = (title,value) => '<div>'+title+'<strong>'+value+'</strong></div>';
+    return '<div class="figures">'+tile('Sales · '+done.length+' done',pounds(sales))+
+      tile('Cost of goods',costs ? pounds(goods)+(missing?' recorded':'') : '—')+
+      tile('Gross profit',missing || !costs ? '—' : pounds(sales-goods))+
+      tile('Open orders',pounds(sum(list.filter(activeOrder))))+'</div>'+
+      (!costs ? '<p>Cost data unavailable. Check the Kitchen database setup.</p>' :
+       missing ? '<p>Enter costs for '+missing+' completed order(s) to see gross profit.</p>' : '')+
+      (orders.length >= 1000 ? '<p>Partial totals · 1,000 order limit reached.</p>' : '');
+  }
+
+  const editor = $('ticket-editor');
+  function editForm(title,html,save) {
+    if (!can('customers')) return;
+    editor.innerHTML = '<form><h2>'+esc(title)+'</h2>'+html+
+      '<p role="alert"></p><div class="bar"><button type="button" class="btn" id="discard">Cancel</button>'+
+      '<button class="btn p" type="submit">Save order</button></div></form>';
+    const form = editor.querySelector('form');
+    const submit = form.querySelector('[type=submit]');
+    $('discard').onclick = () => editor.close();
+    editor.oncancel = e => { if (submit.disabled) e.preventDefault(); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (submit.disabled || !can('customers')) return;
+      submit.disabled = $('discard').disabled = true;
+      try {
+        const result = await save();
+        if (result.error) throw result.error;
+        editor.close();
+        toast('Order saved');
+        await loadAll();
+      } catch (err) {
+        form.querySelector('[role=alert]').textContent = err.message || 'Check orders before trying again.';
+      } finally {
+        submit.disabled = false;
+        if ($('discard')) $('discard').disabled = false;
+      }
+    };
+    editor.showModal();
+  }
+  editor.onclose = () => editor.replaceChildren();
+  $('o-table').addEventListener('click', e => {
+    if (!can('customers')) return;
+    const id = e.target.closest('[data-edit]')?.dataset.edit;
+    const o = orders.find(x => String(x.id) === id);
+    if (!o || !costs) return;
+    const previous = costs.get(id) ?? null;
+    const slot = dayKey(o.slot_at)+'T'+fmtT(o.slot_at);
+    editForm('Order #'+o.number,itemsHtml(o)+'<p>Total '+money(o.total)+'</p>'+
+      (activeOrder(o) ? '<label>Service time (UK)<input type="datetime-local" required id="edit-slot" value="'+slot+'"></label>'+
+      '<label>Kitchen notes<textarea id="edit-notes" maxlength="1000">'+esc(o.notes)+'</textarea></label>' : '')+
+      '<label>Cost of goods for this order (£)<input id="edit-cost" type="number" min="0" max="99999" step="0.01" placeholder="Unknown" value="'+
+      (previous === null ? '' : (previous/100).toFixed(2))+'"></label><small>Include ingredients and packaging. Leave blank if unknown.</small>', () => {
+        const p = {id, previous, status:o.status, original:o.slot_at, before:o.notes ?? null,
+          cost:$('edit-cost').value === '' ? null : Math.round($('edit-cost').valueAsNumber*100)};
+        if (activeOrder(o) && ($('edit-slot').value !== slot || $('edit-notes').value !== (o.notes || ''))) {
+          p.slot = $('edit-slot').value;
+          p.notes = $('edit-notes').value;
+        }
+        return sb.rpc('kitchen_amend',{p});
+      });
+  });
+
+  $('manual').onclick = () => {
+    if (!can('customers')) return;
+    const menu = [...C.burgers,...C.sides].filter(i => !C.soldOut.includes(i.id) && !C.comingSoon.includes(i.id));
+    const options = values => values.map(v => '<option>'+esc(v)+'</option>').join('');
+    const rows = () => [...$('basket').children];
+    const price = row => {
+      const item = menu[row.querySelector('select').selectedIndex];
+      return item.tier ? C.tiers[item.tier][row.querySelector('[name=meal]').checked?'meal':'burger'] : item.price;
+    };
+    function update() {
+      const total = rows().reduce((n,row) => n + Math.round(price(row)*100)*Number(row.querySelector('[name=qty]').value),0);
+      $('basket-total').textContent = 'Collection total '+pounds(total);
+    }
+    function add() {
+      const row = document.createElement('fieldset');
+      row.innerHTML = '<label>Item<select>'+options(menu.map(i=>i.name))+'</select></label><div></div>'+
+        '<label>Quantity<input name="qty" type="number" min="1" max="20" required value="1"></label>'+
+        '<button class="btn sm r" type="button">Remove</button>';
+      $('basket').append(row);
+      const select = row.querySelector('select');
+      select.onchange = () => {
+        const i = menu[select.selectedIndex];
+        row.querySelector('div').innerHTML = i.tier ?
+          (i.veg?'':'<label>Patty<select name="patty">'+options(C.patties.map(x=>x.label))+'</select></label>')+
+          '<label><input type="checkbox" name="meal"> Meal deal</label>'+
+          '<div hidden><label>Fries<select name="fries">'+options(C.fries)+'</select></label><label>Drink<select name="drink">'+options(C.cans)+'</select></label></div>' :
+          (i.choose?'<label>Choice<select name="choice">'+options(C[i.choose])+'</select></label>':'');
+        const meal = row.querySelector('[name=meal]');
+        if (meal) meal.onchange = () => { meal.parentElement.nextElementSibling.hidden = !meal.checked; };
+        update();
+      };
+      select.onchange();
+      row.querySelector('button').onclick = () => { row.remove(); update(); };
+    }
+    editForm('Manual collection', '<label>Customer name<input id="buyer" required maxlength="100"></label>'+
+      '<label>Phone<input id="telephone" required type="tel"></label>'+
+      '<label>Collection time (UK)<input id="collect" required type="datetime-local"></label>'+
+      '<div id="basket"></div><button type="button" id="more" class="btn sm">+ Add item</button>'+
+      '<label>Kitchen notes<textarea id="instructions" maxlength="500"></textarea></label><strong id="basket-total"></strong>', () => {
+        if (!rows().length) throw Error('Add at least one item.');
+        const items = rows().map(row => {
+          const i = menu[row.querySelector('select').selectedIndex];
+          const field = key => row.querySelector('[name='+key+']');
+          const item = {id:i.id,qty:field('qty').valueAsNumber,detail:field('choice')?.value || ''};
+          if (i.tier) {
+            item.patty = field('patty')?.value || null;
+            item.mods = [];
+            item.meal = field('meal').checked;
+            item.detail = [item.patty,item.meal?'Meal deal: '+field('fries').value+' fries, '+field('drink').value:'Burger only'].filter(Boolean).join(' · ');
+          }
+          return item;
+        });
+        return sb.rpc('place_order',{p:{name:$('buyer').value.trim(),phone:$('telephone').value.trim(),
+          email:'',marketing:false,mode:'Collection',slot_local:$('collect').value,address:'',postcode:'',
+          delivery_fee:0,delivery_miles:null,notes:$('instructions').value.trim(),source:'manual',items}});
+      });
+    $('more').onclick = add;
+    $('basket').oninput = update;
+    add();
+  };
+
   function renderOrders() {
+    if (!can('customers')) return;
     const q = $('o-q').value.trim().toLowerCase(), today = dayKey(Date.now());
     let list = orders.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     if (ofilter === 'today') list = list.filter((o) => dayKey(o.slot_at) === today);
     if (ofilter === 'open') list = list.filter((o) => ['new', 'accepted', 'cooking', 'ready'].includes(o.status));
     if (q) list = list.filter((o) => (String(o.number) + ' ' + ((o.customers && o.customers.name) || '') + ' ' + ((o.customers && o.customers.phone) || '')).toLowerCase().includes(q));
-    $('o-table').innerHTML = '<thead><tr><th>#</th><th>When</th><th>Customer</th><th>Mode</th><th>Items</th><th class="n">Total</th><th>Status</th></tr></thead><tbody>' +
+    document.querySelectorAll('[data-of]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.of === ofilter)));
+    $('running').innerHTML = '<small>Matching orders · created in the last 60 days</small>'+summary(list);
+    $('o-table').innerHTML = '<thead><tr><th>#</th><th>When</th><th>Customer</th><th>Mode</th><th>Items</th><th class="n">Total</th><th>Status</th><th>Goods / edit</th></tr></thead><tbody>' +
       (list.length ? list.map((o) => '<tr><td><b>' + esc(o.number) + '</b></td><td>' + fmtD(o.slot_at) + '<br><span class="sub">' + fmtT(o.slot_at) + '</span></td><td>' + esc((o.customers || {}).name) + '<br><span class="sub">' + esc((o.customers || {}).phone) + '</span></td><td>' + esc(o.mode) + '</td><td>' +
-        (o.order_items || []).map((i) => esc(i.qty) + '× ' + esc(i.name) + ((i.mods || []).length ? ' <span class="red">(' + esc(i.mods.join(', ')) + ')</span>' : '')).join('<br>') + '</td><td class="n">' + money(o.total) + '</td><td class="st-' + esc(o.status) + '">' + esc(o.status) + '</td></tr>').join('')
-        : '<tr><td colspan="7" class="empty">No orders yet.</td></tr>') + '</tbody>';
+        (o.order_items || []).map((i) => esc(i.qty) + '× ' + esc(i.name) + ((i.mods || []).length ? ' <span class="red">(' + esc(i.mods.join(', ')) + ')</span>' : '')).join('<br>') + '</td><td class="n">' + money(o.total) + '</td><td class="st-' + esc(o.status) + '">' + esc(o.status) + '</td><td>' +
+        (costs && o.status !== 'cancelled' ? '<button class="btn sm" data-edit="'+esc(o.id)+'">'+
+          (costs.has(String(o.id)) ? pounds(costs.get(String(o.id)))+' · ' : '')+(activeOrder(o)?'Amend':'Cost')+'</button>' : '—')+'</td></tr>').join('')
+        : '<tr><td colspan="8" class="empty">No orders yet.</td></tr>') + '</tbody>';
   }
   let csort = { k: 'last_order_at', dir: -1 };
   function renderCustomers() {
@@ -434,12 +581,14 @@
     };
   }
   function renderCash() {
+    if (!can('customers')) return;
     const s = dayStats();
     const avg = s.done.length ? s.gross / s.done.length : 0;
     const dlabel = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(cuDay + 'T12:00:00Z'));
     $('cash').innerHTML =
       '<div class="cash-top"><button class="btn sm" id="cu-prev">◀</button><input type="date" id="cu-date" value="' + cuDay + '"><button class="btn sm" id="cu-next">▶</button><button class="btn sm" id="cu-today">Today</button><span class="sub">' + esc(dlabel) + '</span><span class="grow"></span>' +
       (cuSaved ? '<span class="pill yes">Saved ' + fmtT(cuSaved.closed_at) + '</span>' : '<span class="pill">Not saved yet</span>') + '</div>' +
+      summary([...s.done,...s.open]) +
       '<div class="bigtotal"><div><div class="lbl">Total takings</div><div class="big">' + money(s.gross) + '</div></div>' +
       '<div class="stat"><span class="lbl">Orders</span><b>' + s.done.length + '</b></div><div class="stat"><span class="lbl">Average order</span><b>' + money(avg) + '</b></div>' +
       '<div class="stat"><span class="lbl">Cancelled</span><b>' + s.cancelled.length + '</b></div></div>' +
