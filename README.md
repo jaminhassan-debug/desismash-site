@@ -102,7 +102,7 @@ The text of both PDFs is in `recipe-pdf-src/build.py` in the private `desismash-
 
 Every order is saved to a private database (Supabase, London) as well as going to WhatsApp.
 
-- **Kitchen screen:** `/kitchen/` on this site. Sign in with a staff email. It shows tickets in priority order, a cook list and live updates, with Orders and Customers tabs and CSV export.
+- **Kitchen screen:** `/kitchen/` on this site. Sign in with an email/password account confirmed in Supabase Auth and approved in the staff table. It shows tickets in priority order, a cook list and live updates, with Orders and Customers tabs and CSV export.
 - **Adding staff:** add the email to the `staff` table in Supabase (Table Editor), then that person signs in on `/kitchen/` (use Create account once). Nobody else can see any data.
 - **Marketing:** the Customers tab shows who opted in. Only email people marked "Opted in".
 - **Keys:** the key in `config.js` can only place orders. It cannot read anything.
@@ -111,8 +111,10 @@ Every order is saved to a private database (Supabase, London) as well as going t
 
 - Everything in this repo is public, including `config.js`. Never put passwords, secret keys, costs, margins or your home address in it. The Supabase key in `config.js` is the public "publishable" key and can only place orders.
 - The kitchen screen (`/kitchen/`) runs under a strict Content Security Policy and escapes all customer text. Keep its script in `kitchen/kitchen.js` (no inline scripts) or the policy will block it.
-- Staff access is decided by the `staff` table, matched on exact email. In Supabase (Authentication, Providers, Email) turn **off** "Allow new users to sign up" once your staff have accounts, and keep row level security on for every table.
+- Staff access is decided by the `staff` table, matched against the currently confirmed Auth account and an active session. The kitchen route stays locked until both Auth and the staff role RPC succeed; the board rechecks access on focus, auth events and its 30-second refresh. On logout or permission changes it clears privileged data and subscriptions. Database policies enforce roles independently of the UI. The static HTML/JavaScript shell itself remains public on GitHub Pages; customer and staff data are not bundled into it. In Supabase (Authentication, Providers, Email) turn **off** "Allow new users to sign up" once your staff have accounts, and keep row level security on for every table.
 - Email Worker: add a Cloudflare rate limiting rule for it (see `worker/README.md`).
+
+To run the kitchen authentication regression checks from the repository root: `node tests/kitchen-auth-smoke.cjs`. The test uses simulated Supabase responses and does not touch customer data.
 
 ## Coming-soon mode and countdown
 
