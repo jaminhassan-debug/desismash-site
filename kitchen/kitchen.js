@@ -15,7 +15,7 @@
   const sb = window.supabase.createClient(O.url, O.key, { auth: { persistSession: true, autoRefreshToken: true } });
 
   const ALLERGY_RE = /allerg|nut|peanut|gluten|coeliac|celiac|dairy|lactose|sesame|egg|mustard|shellfish|fish|soy|intoleran/i;
-  let role = 'owner', deliveryOn = true, confirmT = null, mf = 'all', staffRows = [];
+  let role = null, deliveryOn = true, confirmT = null, mf = 'all', staffRows = [];
   const PERM = {
     owner:   { tabs: ['kitchen', 'orders', 'customers', 'mail', 'cash', 'team'], totals: true, pay: true, delivery: true, customers: true },
     manager: { tabs: ['kitchen', 'orders', 'customers', 'mail', 'cash'], totals: true, pay: true, delivery: true, customers: true },
@@ -23,72 +23,193 @@
     kitchen: { tabs: ['kitchen'], totals: false, pay: false, delivery: false, customers: false },
     driver:  { tabs: ['kitchen'], totals: false, pay: true, delivery: false, customers: false }
   };
-  const can = (k) => (PERM[role] || PERM.kitchen)[k];
+  const can = (k) => PERM[role]?.[k] ?? (k === 'tabs' ? [] : false);
   const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', counter: 'Counter', kitchen: 'Kitchen', driver: 'Driver' };
   let orders = [], customers = [], tab = 'kitchen', ofilter = 'all', mktOnly = false, lastNew = -1, soundOn = false, channel = null, reloadT = null;
 
-  /* ---------- auth ---------- */
-  // Keep the screen on while the kitchen board is open. The browser releases the lock when the tab is hidden, so ask again when it returns.
-  let wake = null;
-  function keepAwake() { try { if (navigator.wakeLock && !$('app').hidden) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); } catch (e) { /* optional */ } }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-  function showLogin(msg) {
-    overview=null;dirty=false;editMail(null);
-    for(const k of ['history','metrics','info','segment'])m(k).replaceChildren();
-    editor.close(); rates = null; finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
-  async function enter() {
-    const { data } = await sb.auth.getSession();
-    if (!data.session) return showLogin();
-    const me = ((data.session.user && data.session.user.email) || '').toLowerCase();
-    const { data: staff, error } = await sb.from('staff').select('email,role');
-    const mine = staff && staff.find((s) => String(s.email).trim().toLowerCase() === me);
-    if (error || !mine) {
-      await sb.auth.signOut();
-      return showLogin('This account does not have kitchen access yet. Ask the owner to add your email.');
-    }
-    role = PERM[mine.role] ? mine.role : 'kitchen';
-    staffRows = staff || [];
-    $('login').hidden = true; $('app').hidden = false;
-    applyRole();
-    if (!can('tabs').includes(tab)) document.querySelector('[data-tab=kitchen]').click();
-    await loadAll(); subscribe(); tick();
-    keepAwake();
+  /* ---------- auth: fail closed until Supabase verifies the user and staff role ---------- */
+  let wake = null, refreshT = null, activeUser = null, accessCheck = null, epoch = 0;
+  let blocked = false, loginBusy = false;
+  const logoutKey = 'desismash-kitchen-locked';
+  try { blocked = localStorage.getItem(logoutKey) === '1'; } catch (_) {}
+  function setBlocked(value) {
+    blocked = value;
+    try { if (value) localStorage.setItem(logoutKey, '1'); else localStorage.removeItem(logoutKey); } catch (_) {}
   }
+  const recoveryKey = 'desismash-kitchen-password-recovery';
+  let recoveryMode = /(?:^|[&#])type=recovery(?:&|$)/.test(location.hash);
+  try { recoveryMode ||= sessionStorage.getItem(recoveryKey) === '1'; } catch (_) {}
+  const setRecovery = value => {
+    recoveryMode = value;
+    try { if (value) sessionStorage.setItem(recoveryKey, '1'); else sessionStorage.removeItem(recoveryKey); } catch (_) {}
+  };
+  function keepAwake() {
+    try {
+      if (navigator.wakeLock && role && !$('app').hidden && !wake) {
+        const version = epoch;
+        navigator.wakeLock.request('screen').then(l => {
+          if (version !== epoch || !role) return l.release();
+          wake = l; l.addEventListener('release', () => { if (wake === l) wake = null; });
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function clearProtectedState() {
+    epoch++; role = null; activeUser = null; accessCheck = null;
+    $('app').hidden = true;
+    clearInterval(refreshT); refreshT = null;
+    clearTimeout(reloadT); reloadT = null;
+    clearTimeout(confirmT); confirmT = null;
+    if (channel) { sb.removeChannel(channel); channel = null; }
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+    $('drawer').hidden = true; $('drawer').replaceChildren();
+    if (editor.open) editor.close(); editor.replaceChildren();
+    orders = []; customers = []; staffRows = []; costs = null; rates = null;
+    cuSaved = null; cuTyped = { float: '', counted: '', terminal: '', notes: '' }; cuDay = dayKey(Date.now());
+    lastNew = -1; overview = null; dirty = false; editMail(null);
+    for (const k of ['history','metrics','info','segment']) m(k).replaceChildren();
+    for (const id of ['running','o-table','c-table','cash','team','l-todo','l-cook','l-ready','cooklist','kinfo','s-todo','s-cook','s-ready']) $(id).replaceChildren();
+    $('c-table')._list = [];
+    for (const id of ['n-todo','n-cook','n-ready']) $(id).textContent = '0';
+    for (const id of ['o-q','c-q']) $(id).value = '';
+    clearTimeout(toast.t); $('toastk').hidden = true; $('toastk').replaceChildren();
+    finances.replaceChildren(); $('role').textContent = ''; $('live').classList.remove('on');
+    $('live-t').textContent = 'Connecting';
+    tab = 'kitchen'; document.querySelectorAll('.tab').forEach(t => {
+      t.hidden = true; t.setAttribute('aria-selected', String(t.dataset.tab === 'kitchen'));
+    });
+    for (const name of ['kitchen','orders','customers','mail','cash','team']) $('v-'+name).hidden = name !== 'kitchen';
+  }
+  function showLogin(msg = '') {
+    clearProtectedState();
+    $('login').hidden = false; $('login-form').hidden = false; $('reset-form').hidden = true;
+    $('login-msg').textContent = msg; $('login-msg').hidden = !msg;
+  }
+  function checkAccess() {
+    if (blocked || recoveryMode) return Promise.resolve(false);
+    if (accessCheck) return accessCheck;
+    const version = epoch;
+    const request = (async () => {
+      try {
+        // getUser validates the user's access token with Supabase Auth; do not trust local session metadata.
+        const { data, error } = await sb.auth.getUser();
+        if (version !== epoch || blocked || recoveryMode) return false;
+        if (error || !data?.user) {
+          showLogin(role ? 'Your session could not be verified. Please sign in again.' : '');
+          return false;
+        }
+        // The RPC uses the current verified account, live session and authoritative staff allowlist.
+        const result = await sb.rpc('staff_role');
+        if (version !== epoch || blocked || recoveryMode) return false;
+        if (result.error) {
+          showLogin('Could not verify kitchen access. Please sign in again.');
+          return false;
+        }
+        const nextRole = result.data;
+        if (typeof nextRole !== 'string' || !Object.hasOwn(PERM, nextRole)) {
+          showLogin('This account does not have kitchen access. Ask the owner to add your email.');
+          return false;
+        }
+        if (role !== nextRole || activeUser !== data.user.id) {
+          // Erase all previous user's or higher-privilege data before showing the permitted views.
+          clearProtectedState();
+          role = nextRole; activeUser = data.user.id;
+          applyRole();
+        }
+        $('login').hidden = true; $('app').hidden = false;
+        $('login-msg').hidden = true;
+        return true;
+      } catch (_) {
+        if (version === epoch) showLogin('Could not verify kitchen access. Please sign in again.');
+        return false;
+      }
+    })();
+    accessCheck = request;
+    request.finally(() => { if (accessCheck === request) accessCheck = null; });
+    return request;
+  }
+  async function enter() {
+    if (!await checkAccess()) return;
+    await loadAll(true);
+    if (!role || blocked || recoveryMode) return;
+    subscribe(); tick(); keepAwake();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && role) enter();
+  });
+  // A restored back/forward-cache document must not show an old user's board.
+  window.addEventListener('pagehide', e => { if (e.persisted) $('app').hidden = true; });
+  window.addEventListener('pageshow', e => { if (e.persisted && !blocked && !recoveryMode) { clearProtectedState(); enter(); } });
+  window.addEventListener('storage', e => { if (e.key === logoutKey && e.newValue === '1') { blocked = true; showLogin(); } });
   $('login-form').addEventListener('submit', async (e) => {
-    e.preventDefault(); $('login-msg').hidden = true;
-    const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
-    if (error) { $('login-msg').textContent = error.message; $('login-msg').hidden = false; return; }
-    enter();
+    e.preventDefault();
+    if (loginBusy) return;
+    loginBusy = true; const wasBlocked = blocked; blocked = false; setRecovery(false);
+    $('signin').disabled = true; $('login-msg').hidden = true;
+    try {
+      const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+      if (error) { if (wasBlocked) setBlocked(true); showLogin('Could not sign in. Check your email and password.'); return; }
+      setBlocked(false); $('password').value = '';
+      await enter();
+    } catch (_) { if (wasBlocked) setBlocked(true); showLogin('Could not sign in. Please try again.'); }
+    finally { loginBusy = false; $('signin').disabled = false; }
   });
   $('signup').addEventListener('click', async () => {
-    const { error } = await sb.auth.signUp({ email: $('email').value.trim(), password: $('password').value });
-    $('login-msg').textContent = error ? error.message : 'Account created. Check your email to confirm it, then sign in. You also need to be added to the staff list.';
-    $('login-msg').hidden = false;
+    if (loginBusy || !$('login-form').reportValidity()) return;
+    loginBusy = true;
+    try {
+      const { error } = await sb.auth.signUp({ email: $('email').value.trim(), password: $('password').value,
+        options: { emailRedirectTo: location.origin + '/kitchen/' } });
+      $('login-msg').textContent = error ? 'Could not create an account. Ask the owner for help.' : 'Check your email to confirm your account. Kitchen access requires owner approval.';
+    } catch (_) { $('login-msg').textContent = 'Could not create an account. Please try again.'; }
+    finally { loginBusy = false; $('login-msg').hidden = false; $('password').value = ''; }
   });
-  // Forgotten password: email a reset link, then let the person choose a new password when they come back through it.
   $('forgot').addEventListener('click', async () => {
-    const em = $('email').value.trim(), m = $('login-msg');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) { m.textContent = 'Type your email above first, then press Forgot password again.'; m.hidden = false; return; }
-    await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/kitchen/' });
-    // Same message whether or not the email has an account, so it cannot be used to find out who has one.
-    m.textContent = 'If that email has an account, a reset link is on its way. Open it on this device, then choose a new password.';
-    m.hidden = false;
+    const em = $('email').value.trim(), msg = $('login-msg');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) { msg.textContent = 'Type your email above first, then press Forgot password again.'; msg.hidden = false; return; }
+    $('forgot').disabled = true;
+    try {
+      await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + '/kitchen/' });
+      msg.textContent = 'If that email has an account, a reset link is on its way. Open it on this device, then choose a new password.';
+    } catch (_) { msg.textContent = 'Could not request a password reset. Please try again.'; }
+    finally { msg.hidden = false; $('forgot').disabled = false; }
   });
-  function showReset() { $('app').hidden = true; $('login-form').hidden = true; $('login').hidden = false; $('reset-form').hidden = false; }
-  $('reset-form').addEventListener('submit', async (e) => {
+  function showReset() {
+    setRecovery(true); clearProtectedState(); $('login-form').hidden = true;
+    $('login').hidden = false; $('reset-form').hidden = false;
+  }
+  async function signOut(message) {
+    setBlocked(true); setRecovery(false);
+    showLogin(message || '');
+    $('password').value = '';
+    $('new-password').value = $('new-password2').value = '';
+    try {
+      const { error } = await sb.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      if (message) showLogin(message);
+    } catch (_) {
+      showLogin('Signed out of the kitchen screen, but the server could not end the session. Retry sign-in and sign out again before leaving this device.');
+    }
+  }
+  $('reset-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const a = $('new-password').value, b = $('new-password2').value, m = $('reset-msg');
-    m.hidden = false;
-    if (a !== b) { m.textContent = 'The two passwords do not match.'; return; }
-    if (a.length < 10) { m.textContent = 'Use at least 10 characters.'; return; }
-    const { error } = await sb.auth.updateUser({ password: a });
-    if (error) { m.textContent = error.message; return; }
-    history.replaceState(null, '', location.pathname);
-    $('reset-form').hidden = true; $('login-form').hidden = false; $('new-password').value = $('new-password2').value = '';
-    enter();
+    if (!recoveryMode) return;
+    const a = $('new-password').value, b = $('new-password2').value, msg = $('reset-msg');
+    msg.hidden = false;
+    if (a !== b) { msg.textContent = 'The two passwords do not match.'; return; }
+    if (a.length < 10) { msg.textContent = 'Use at least 10 characters.'; return; }
+    $('reset-save').disabled = true;
+    try {
+      const { error } = await sb.auth.updateUser({ password: a });
+      if (error) { msg.textContent = 'Could not reset the password. Request a new reset link and try again.'; return; }
+      history.replaceState(null, '', location.pathname);
+      await signOut('Password updated. Sign in with your new password.');
+    } catch (_) { msg.textContent = 'Could not reset the password. Please try again.'; }
+    finally { $('reset-save').disabled = false; }
   });
-  $('signout').addEventListener('click', async () => { await sb.auth.signOut(); if (channel) sb.removeChannel(channel); showLogin(); });
-
+  $('reset-back').addEventListener('click', () => { history.replaceState(null, '', location.pathname); signOut(); });
+  $('signout').addEventListener('click', () => signOut());
+  
   function applyRole() {
     document.querySelectorAll('.tab').forEach((t) => { t.hidden = !can('tabs').includes(t.dataset.tab); });
     $('deliv').hidden = !can('delivery');
@@ -101,9 +222,14 @@
     (list || []).forEach((o) => (o.order_items || []).forEach((i) => { i.qty = Math.max(0, parseInt(i.qty, 10) || 0); i.patties = Math.max(0, Number(i.patties) || 0); i.prep_minutes = Math.max(0, Number(i.prep_minutes) || 0); }));
     return list;
   }
-  async function loadAll() {
+  async function loadAll(verified = false) {
+    if (!verified && !await checkAccess()) return;
+    if (!role || blocked || recoveryMode) return;
+    subscribe();
+    const version = epoch;
     if (role === 'kitchen' || role === 'driver' || role === 'counter') {
       const r = await sb.rpc('kitchen_tickets');
+      if (version !== epoch || !role) return;
       if (r.error) { toast('Could not load tickets: ' + r.error.message); return; }
       orders = (r.data || []).map((t) => ({
         id: t.id, number: t.number, mode: t.mode, slot_at: t.slot_at, status: t.status, created_at: t.created_at, ready_at: t.ready_at,
@@ -121,7 +247,7 @@
     }
     if (can('delivery')) {
       sb.from('site_settings').select('key,value').eq('key', 'delivery_enabled').then((r) => {
-        if (r && r.data && r.data[0]) { deliveryOn = r.data[0].value !== false; paintDelivery(); }
+        if (version === epoch && can('delivery') && r && r.data && r.data[0]) { deliveryOn = r.data[0].value !== false; paintDelivery(); }
       });
     }
     const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 60).toISOString();
@@ -131,6 +257,7 @@
       sb.from('kitchen_costs').select('order_id,pennies,orders!inner(created_at)').gte('orders.created_at',since).limit(1000),
       sb.from('kitchen_estimate_rates').select('pennies').eq('version',1).single()
     ]);
+    if (version !== epoch || !can('customers')) return;
     if (o.error) {
       toast('Could not load orders: ' + o.error.message);
       finances.replaceChildren();
@@ -156,6 +283,7 @@
     b.setAttribute('aria-pressed', String(deliveryOn));
   }
   $('deliv').addEventListener('click', async () => {
+    if (!can('delivery')) return;
     const b = $('deliv');
     if (!confirmT) {
       b.textContent = deliveryOn ? 'Tap again: switch delivery OFF' : 'Tap again: switch delivery ON';
@@ -170,17 +298,21 @@
     toast(next ? 'Delivery is ON. The website now offers delivery.' : 'Delivery is OFF. The website is collection only.');
   });
   function subscribe() {
-    if (channel) sb.removeChannel(channel);
+    if (!role || channel) return;
+    const version = epoch;
     channel = sb.channel('kitchen')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'kitchen_pings' }, queueReload)
-      .subscribe((s) => { $('live').classList.toggle('on', s === 'SUBSCRIBED'); $('live-t').textContent = s === 'SUBSCRIBED' ? 'Live' : 'Reconnecting'; });
-    setInterval(() => loadAll(), 60000);
+      .subscribe((s) => { if (version !== epoch) return; $('live').classList.toggle('on', s === 'SUBSCRIBED'); $('live-t').textContent = s === 'SUBSCRIBED' ? 'Live' : 'Reconnecting'; });
+    refreshT = setInterval(() => loadAll(), 30000);
   }
-  function queueReload() { clearTimeout(reloadT); reloadT = setTimeout(loadAll, 250); }
+  function queueReload() { if (!role) return; clearTimeout(reloadT); reloadT = setTimeout(() => loadAll(), 250); }
   async function setStatus(id, status, silent, pay) {
+    if (!role) return;
+    const version = epoch;
     const o = orders.find((x) => x.id === id);
     const prev = o && o.status;
     const { error } = await sb.rpc('set_order_status', { p_id: id, p_status: status, p_payment: pay || null });
+    if (version !== epoch || !role) return;
     if (error) { toast('Could not update: ' + error.message); return; }
     if (o) { o.status = status; if (pay) o.payment_method = pay; }
     render();
@@ -261,6 +393,7 @@
   const finances = document.createElement('div');
   $('v-kitchen').querySelector('.board').before(finances);
   function renderKitchen() {
+    if (!role) return;
     finances.innerHTML = can('customers')
       ? '<small>All orders created in the last 60 days</small>' + summary(orders) : '';
     const now = Date.now();
@@ -479,6 +612,7 @@
   }
   let csort = { k: 'last_order_at', dir: -1 };
   function renderCustomers() {
+    if (!can('customers')) return;
     const q = $('c-q').value.trim().toLowerCase();
     let list = customers.filter((c) => (!mktOnly || c.marketing_consent) && (!q || ((c.name || '') + ' ' + (c.phone || '') + ' ' + (c.email || '')).toLowerCase().includes(q)));
     list.sort((a, b) => { const x = a[csort.k], y = b[csort.k]; return (x > y ? 1 : x < y ? -1 : 0) * csort.dir; });
@@ -489,6 +623,7 @@
     $('c-table')._list = list;
   }
   function render() {
+    if (!role || !can('tabs').includes(tab)) return;
     if (tab === 'kitchen') renderKitchen();
     if (tab === 'orders') renderOrders();
     if (tab === 'customers') renderCustomers();
@@ -547,6 +682,7 @@
 
   /* ---------- customer drawer ---------- */
   function openCustomer(id) {
+    if (!can('customers')) return;
     const c = customers.find((x) => x.id === id);
     if (!c) return;
     const hist = orders.filter((o) => o.customer_id === id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -575,15 +711,18 @@
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
   }
   $('c-csv').addEventListener('click', () => {
+    if (!can('customers')) return;
     const list = $('c-table')._list || customers;
     download('desismash-customers.csv', csv([['Name', 'Phone', 'Email', 'Marketing consent', 'Consent date', 'Orders', 'Spent', 'First order', 'Last order', 'Notes']].concat(
       list.map((c) => [c.name, c.phone, c.email, c.marketing_consent ? 'yes' : 'no', c.marketing_consent_at || '', c.orders, Number(c.spent).toFixed(2), c.first_order_at || '', c.last_order_at || '', c.notes || '']))));
   });
   $('o-csv').addEventListener('click', () => {
+    if (!can('customers')) return;
     download('desismash-orders.csv', csv([['Order', 'Created', 'Slot', 'Customer', 'Phone', 'Mode', 'Postcode', 'Items', 'Subtotal', 'Delivery', 'Total', 'Status', 'Notes']].concat(
       orders.map((o) => [o.number, o.created_at, o.slot_at, (o.customers || {}).name, (o.customers || {}).phone, o.mode, o.postcode || '', (o.order_items || []).map((i) => i.qty + 'x ' + i.name + ((i.mods || []).length ? ' (' + i.mods.join(', ') + ')' : '')).join('; '), o.subtotal, o.delivery_fee, o.total, o.status, o.notes || '']))));
   });
   $('c-mails').addEventListener('click', async () => {
+    if (!can('customers')) return;
     const mails = customers.filter((c) => c.marketing_consent && c.email).map((c) => c.email).join(', ');
     try { await navigator.clipboard.writeText(mails); toast(mails ? 'Copied ' + mails.split(',').length + ' emails' : 'No opted-in emails yet'); } catch (e) { toast('Could not copy'); }
   });
@@ -593,7 +732,10 @@
   let cuDay = dayKey(Date.now()), cuSaved = null, cuTyped = { float: '', counted: '', terminal: '', notes: '' };
   const num = (v) => { const n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : n; };
   async function loadCashup() {
+    if (!can('customers')) return;
+    const version = epoch;
     const r = await sb.from('cash_ups').select('*').eq('day', cuDay);
+    if (version !== epoch || !can('customers')) return;
     cuSaved = (r.data && r.data[0]) || null;
     if (cuSaved) cuTyped = { float: String(cuSaved.opening_float ?? ''), counted: cuSaved.counted_cash == null ? '' : String(cuSaved.counted_cash), terminal: cuSaved.card_terminal_total == null ? '' : String(cuSaved.card_terminal_total), notes: cuSaved.notes || '' };
     else cuTyped = { float: cuTyped.float || '', counted: '', terminal: '', notes: '' };
@@ -671,8 +813,11 @@
     else { const d = num(cuTyped.terminal) - s.card; tv.textContent = (d > 0 ? '+' : d < 0 ? '−' : '') + money(Math.abs(d)); tv.className = Math.abs(d) < 0.005 ? 'ok' : 'bad'; }
   }
   async function saveCashup() {
+    if (!can('customers')) return;
+    const version = epoch;
     const s = dayStats();
     const u = await sb.auth.getUser();
+    if (version !== epoch || !can('customers') || u.error || !u.data?.user) return;
     const row = {
       day: cuDay, opening_float: num(cuTyped.float), counted_cash: cuTyped.counted.trim() === '' ? null : num(cuTyped.counted),
       card_terminal_total: cuTyped.terminal.trim() === '' ? null : num(cuTyped.terminal), notes: cuTyped.notes.trim() || null,
@@ -681,11 +826,13 @@
     };
     const { error } = await sb.from('cash_ups').upsert(row, { onConflict: 'day' });
     if (error) { toast('Could not save: ' + error.message); return; }
+    if (version !== epoch || !can('customers')) return;
     cuSaved = row; toast('Cash up saved for ' + cuDay); renderCash();
   }
   document.addEventListener('input', (e) => { if (e.target.id && e.target.id.indexOf('cu-') === 0 && e.target.id !== 'cu-date') recalcCash(); });
   document.addEventListener('click', (e) => {
     const t = e.target;
+    if (!can('customers')) return;
     const shift = (n) => { const d = new Date(cuDay + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); cuDay = d.toISOString().slice(0, 10); loadCashup(); };
     if (t.id === 'cu-prev') shift(-1);
     else if (t.id === 'cu-next') shift(1);
@@ -713,11 +860,15 @@
     driver: 'Delivery tickets only, with address and phone while on the job'
   };
   async function loadTeam() {
+    if (role !== 'owner') return;
+    const version = epoch;
     const r = await sb.from('staff').select('email,role,created_at').order('created_at');
+    if (version !== epoch || role !== 'owner') return;
     staffRows = r.data || [];
     renderTeam();
   }
   function renderTeam() {
+    if (role !== 'owner') return;
     const opts = (sel) => Object.keys(ROLE_LABEL).map((x) => '<option value="' + x + '"' + (x === sel ? ' selected' : '') + '>' + ROLE_LABEL[x] + '</option>').join('');
     $('team').innerHTML = '<div class="panelx"><h3>Team</h3><p class="hint">Each person signs in with their own email. They create an account on the sign-in page, then you add their email here with a role.</p>' +
       staffRows.map((s) => '<div class="fix"><span><b>' + esc(s.email) + '</b><br><span class="hint">' + esc(ROLE_HELP[s.role] || '') + '</span></span>' +
@@ -728,6 +879,7 @@
   }
   document.addEventListener('click', async (e) => {
     const t = e.target;
+    if (role !== 'owner') return;
     if (t.id === 'tm-add') {
       const email = $('tm-email').value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { toast('Enter a valid email'); return; }
@@ -740,6 +892,7 @@
   });
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (role !== 'owner') return;
     if (t.dataset && t.dataset.staffrole) {
       const { error } = await sb.from('staff').update({ role: t.value }).eq('email', t.dataset.staffrole);
       toast(error ? error.message : 'Role updated'); loadTeam();
@@ -806,7 +959,9 @@
     return r.data;
   }
   async function refreshMail(){
+    const version = epoch;
     const data=await callMail({action:'list'});
+    if (version !== epoch || !can('customers')) return;
     overview=data;
     const prev=m('segment').value;
     m('segment').replaceChildren(...data.segments.map((s,i)=>new Option(s+' · '+data.counts[i],s)));
@@ -822,6 +977,7 @@
   }
   async function runMail(action){
     if(busy||!can('customers'))return;
+    const version = epoch;
     busy=true;mail.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=true);
     m('status').textContent='Working…';
     let message='';
@@ -831,15 +987,19 @@
         if(!subject||!body)throw Error('Enter a subject and message.');
         const count=overview.counts[m('segment').selectedIndex];
         if(action==='send'&&!confirm('Send “'+subject+'” to '+count+' opted-in addresses in '+segment+' now? This cannot be undone.')){m('status').textContent='Send cancelled.';return}
-        draft=(await callMail({action:'save',id:draft?.id,updated:draft?.updated,subject,body,segment})).campaign;
+        const saved = await callMail({action:'save',id:draft?.id,updated:draft?.updated,subject,body,segment});
+        if (version !== epoch || !can('customers')) return;
+        draft=saved.campaign;
         dirty=false;message='Draft saved.';
         if(action!=='save'){
           const result=await callMail({action,id:draft.id,updated:draft.updated,confirm:count});
+          if (version !== epoch || !can('customers')) return;
           message=(action==='test'?'Test email':'Campaign')+' · '+result.accepted+' accepted by provider · '+result.failed+' unsuccessful.';
           if(action==='send')editMail(null);
         }
       }
-      await refreshMail();m('status').textContent=message;
+      if (version !== epoch || !can('customers')) return;
+      await refreshMail(); if (version === epoch) m('status').textContent=message;
     }catch(e){m('status').textContent=e.message}
     finally{busy=false;mail.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=false);preview()}
   }
@@ -855,7 +1015,14 @@
   m('refresh').onclick=()=>runMail('list');
   for(const k of ['save','test','send'])m(k).onclick=()=>runMail(k);
 
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') showReset(); });
-  // Arriving from a reset email: ask for the new password first, do not open the board yet.
-  if (/type=recovery/.test(location.hash)) showReset(); else enter();
+  sb.auth.onAuthStateChange((ev) => {
+    // Never await Auth or Data API calls inside the SDK's auth callback.
+    if (ev === 'PASSWORD_RECOVERY') { showReset(); return; }
+    if (ev === 'SIGNED_OUT') { setRecovery(false); showLogin($('login-msg').hidden ? '' : $('login-msg').textContent); return; }
+    if (['SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(ev) && !loginBusy && !blocked && !recoveryMode) {
+      setTimeout(() => { if (!blocked && !recoveryMode) enter(); }, 0);
+    }
+  });
+  // Recovery links must never open the dashboard before the reset flow is completed.
+  if (recoveryMode) showReset(); else if (blocked) showLogin(); else enter();
 })();

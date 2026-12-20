@@ -217,7 +217,7 @@ tr.click:hover td{background:#241f1c}
 <section class="login" id="login">
   <form id="login-form">
     <h1>Desi<span>Smash</span> Kitchen</h1>
-    <p class="msg" style="color:var(--muted)">Staff only. Sign in with the email that has been given access.</p>
+    <p class="msg" style="color:var(--muted)">Staff only. Sign in with your verified email. The owner must approve kitchen access.</p>
     <label>Email<input id="email" type="email" autocomplete="username" required></label>
     <label>Password<input id="password" type="password" autocomplete="current-password" required minlength="8"></label>
     <p class="msg" id="login-msg" role="alert" hidden></p>
@@ -232,6 +232,7 @@ tr.click:hover td{background:#241f1c}
     <label>Repeat new password<input id="new-password2" type="password" autocomplete="new-password" required minlength="10"></label>
     <p class="msg" id="reset-msg" role="alert" hidden></p>
     <button class="btn p" type="submit" id="reset-save">Save new password</button>
+    <button class="btn" type="button" id="reset-back">Return to sign in</button>
   </form>
 </section>
 
@@ -313,6 +314,6 @@ tr.click:hover td{background:#241f1c}
 
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="kitchen.js?v=marketing-v1"></script>
+<script src="kitchen.js?v=staff-auth-v2"></script>
 </body>
 </html>
