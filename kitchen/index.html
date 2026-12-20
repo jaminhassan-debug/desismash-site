@@ -184,6 +184,17 @@ tr.click:hover td{background:#241f1c}
 .fix .btn{min-height:40px;padding:4px 14px}
 .btns2{display:flex;gap:8px;width:100%}
 .btns2 .btn{flex:1}
+#o-table :is(th,td):last-child{position:sticky;right:0;background:var(--panel)}
+[data-of][aria-pressed=true]{border-color:var(--brand)}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0}
+.figures div,#ticket-editor fieldset{padding:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;min-width:0}
+.figures strong{display:block;font-size:1.35em;color:var(--brand2)}
+.figures div:nth-child(3) strong{color:var(--green)}
+#ticket-editor{width:min(94vw,500px);max-height:90dvh;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:18px}
+#ticket-editor::backdrop{background:#000a}
+#ticket-editor label,#ticket-editor fieldset,#basket-total{display:block;margin:12px 0}
+#ticket-editor :is(input:not([type=checkbox]),select,textarea){width:100%;display:block;background:var(--bg);color:inherit;font:inherit;border:1px solid var(--line);padding:10px;border-radius:8px}
+#ticket-editor [role=alert]{color:var(--amber)}
 </style>
 
 
@@ -276,8 +287,10 @@ tr.click:hover td{background:#241f1c}
         <button class="btn sm" data-of="all">All</button>
         <button class="btn sm" data-of="today">Today</button>
         <button class="btn sm" data-of="open">Open</button>
+        <button class="btn sm p" id="manual">+ Manual order</button>
         <button class="btn sm" id="o-csv">Export CSV</button>
       </div>
+      <div id="running"></div>
       <div class="tw"><table id="o-table"></table></div>
     </section>
     <section id="v-team" hidden><div class="cash" id="team"></div></section>
@@ -294,11 +307,12 @@ tr.click:hover td{background:#241f1c}
   </main>
 </div>
 
+<dialog id="ticket-editor" aria-label="Kitchen order"></dialog>
 <aside class="drawer" id="drawer" hidden></aside>
 <div class="toastk" id="toastk" hidden></div>
 
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="kitchen.js?v=20261102c"></script>
+<script src="kitchen.js?v=orders-v1"></script>
 </body>
 </html>
