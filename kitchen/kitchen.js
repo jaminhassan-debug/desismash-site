@@ -32,7 +32,7 @@
   let wake = null;
   function keepAwake() { try { if (navigator.wakeLock && !$('app').hidden) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); } catch (e) { /* optional */ } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-  function showLogin(msg) { editor.close(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
+  function showLogin(msg) { editor.close(); finances.replaceChildren(); costs = null; orders = []; $('running').replaceChildren(); $('o-table').replaceChildren(); $('cash').replaceChildren(); $('app').hidden = true; $('login').hidden = false; if (msg) { $('login-msg').textContent = msg; $('login-msg').hidden = false; } }
   async function enter() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return showLogin();
@@ -129,6 +129,7 @@
     ]);
     if (o.error) {
       toast('Could not load orders: ' + o.error.message);
+      finances.replaceChildren();
       $('running').textContent = 'Order refresh failed. Totals unavailable.';
       $('cash').textContent = 'Order refresh failed. Please reload.';
       costs = null;
@@ -252,7 +253,11 @@
       (o.mode === 'Delivery' && o.address ? '<div class="addr">📍 ' + esc(o.address) + (o.postcode ? ', ' + esc(o.postcode) : '') + '</div>' : '') +
       '<div class="acts">' + act + '</div></article>';
   }
+  const finances = document.createElement('div');
+  $('v-kitchen').querySelector('.board').before(finances);
   function renderKitchen() {
+    finances.innerHTML = can('customers')
+      ? '<small>All orders created in the last 60 days</small>' + summary(orders) : '';
     const now = Date.now();
     const today = dayKey(now);
     const keep = (o) => mf === 'all' || o.mode === mf;
@@ -300,15 +305,20 @@
     const done = list.filter(o => o.status === 'done');
     const sum = rows => rows.reduce((n,o) => n + Math.round(Number(o.total)*100), 0);
     const sales = sum(done);
-    const missing = done.filter(o => !costs?.has(String(o.id))).length;
+    const covered = done.filter(o => costs?.has(String(o.id)));
+    const missing = done.length - covered.length;
+    const next = done.find(o => !costs?.has(String(o.id)));
+    const scope = missing && covered.length ? ' · '+covered.length+' of '+done.length+' orders' : '';
+    const known = costs && (!missing || covered.length);
     const goods = done.reduce((n,o) => n + (costs?.get(String(o.id)) ?? 0), 0);
     const tile = (title,value) => '<div>'+title+'<strong>'+value+'</strong></div>';
     return '<div class="figures">'+tile('Sales · '+done.length+' done',pounds(sales))+
-      tile('Cost of goods',costs ? pounds(goods)+(missing?' recorded':'') : '—')+
-      tile('Gross profit',missing || !costs ? '—' : pounds(sales-goods))+
+      tile('Cost of goods'+scope,known ? pounds(goods) : costs ? 'Add costs' : '—')+
+      tile('Gross profit'+scope,known ? pounds(sum(covered)-goods) : costs ? 'Pending costs' : '—')+
       tile('Open orders',pounds(sum(list.filter(activeOrder))))+'</div>'+
       (!costs ? '<p>Cost data unavailable. Check the Kitchen database setup.</p>' :
-       missing ? '<p>Enter costs for '+missing+' completed order(s) to see gross profit.</p>' : '')+
+       missing ? '<p>Costs missing for '+missing+' completed order(s). Profit includes only orders with saved costs.</p>'+
+         '<button type="button" class="btn p" data-edit="'+esc(next.id)+'">Add cost for #'+esc(next.number)+' · '+money(next.total)+'</button>' : '')+
       (orders.length >= 1000 ? '<p>Partial totals · 1,000 order limit reached.</p>' : '');
   }
 
@@ -342,9 +352,10 @@
     editor.showModal();
   }
   editor.onclose = () => editor.replaceChildren();
-  $('o-table').addEventListener('click', e => {
+  document.addEventListener('click', e => {
     if (!can('customers')) return;
     const id = e.target.closest('[data-edit]')?.dataset.edit;
+    if (!id) return;
     const o = orders.find(x => String(x.id) === id);
     if (!o || !costs) return;
     const previous = costs.get(id) ?? null;
