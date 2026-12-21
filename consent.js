@@ -4,7 +4,7 @@
    The choice is kept in this browser only (localStorage key ds_consent). Container ID below. */
 (function () {
   'use strict';
-  var GTM = 'GTM-THVNZZQL', ADS = 'ca-pub-5852427651283444', KEY = 'ds_consent', loaded = false, adsLoaded = false;
+  var GTM = 'GTM-THVNZZQL', ADS = 'ca-pub-7192384392321830', KEY = 'ds_consent', loaded = false, adsLoaded = false;
   var w = window; w.dataLayer = w.dataLayer || [];
   function gtag() { w.dataLayer.push(arguments); }
   // Everything denied until the visitor accepts (Google Consent Mode v2).
