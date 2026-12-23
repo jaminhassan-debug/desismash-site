@@ -31,11 +31,19 @@
   // today shows "closed today". They expire by themselves: a past date has no effect.
   const dateKey = (y, m, d) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   const isClosedDate = (y, m, d) => (C.closedDates || []).includes(dateKey(y, m, d));
+  // Opening hours for one date: the normal weekly hours, or a one-off extra day from config.js (extraOpenDates).
+  // Closed dates are handled separately (isClosedDate).
+  const hoursOn = (y, m, d, dow) => (C.extraOpenDates && C.extraOpenDates[dateKey(y, m, d)]) || C.hours[dow];
+  // A short notice for a holiday period (config.js: holidayNotice), shown until its last date has passed.
+  const holidayText = () => { const n = londonNow(), hn = C.holidayNotice; return hn && hn.text && dateKey(n.y, n.m, n.d) <= hn.until ? hn.text : ''; };
   const closedToday = () => { const n = londonNow(); return isClosedDate(n.y, n.m, n.d); };
   function showClosedToday() {
-    if (!closedToday() || isClosed()) return;
+    const hn = $('hours-note'), ht = holidayText();
+    if (hn) { hn.textContent = ht; hn.hidden = !ht; }
+    if (isClosed()) return;
     const a = $('announce'); if (!a) return;
-    a.textContent = C.closedDateMessage || 'The kitchen is closed today. You can still pre-order for another day.'; a.hidden = false;
+    if (closedToday()) { a.textContent = C.closedDateMessage || 'The kitchen is closed today. You can still pre-order for another day.'; a.hidden = false; }
+    else if (ht) { a.textContent = ht; a.hidden = false; }
   }
   const clock = (mins) => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
 
@@ -47,7 +55,7 @@
     for (let off = 0; off < 14 && out.length < count; off++) {
       const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + off));
       const dow = dt.getUTCDay();
-      const h = C.hours[dow];
+      const h = hoursOn(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), dow);
       if (!h) continue;
       if (isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) continue;
       if (!pre && off === 0 && now.mins + C.minLeadMinutes > toMins(C.lastOrderTime)) continue;
@@ -77,12 +85,13 @@
       el.className = 'status closed';
       for (let off = 1; off < 15; off++) {
         const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + off)), d = dt.getUTCDay();
-        if (C.hours[d] && !isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) { el.textContent = 'Closed today · opens ' + DOWFULL[d] + ' at ' + fmtTime(toMins(C.hours[d][0])) + ' · pre-order now'; return; }
+        const hh = hoursOn(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), d);
+        if (hh && !isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) { el.textContent = 'Closed today · opens ' + DOWFULL[d] + ' at ' + fmtTime(toMins(hh[0])) + ' · pre-order now'; return; }
       }
       el.textContent = 'Closed today'; return;
     }
     const dow = new Date(Date.UTC(now.y, now.m - 1, now.d)).getUTCDay();
-    const h = C.hours[dow];
+    const h = hoursOn(now.y, now.m, now.d, dow);
     el.className = 'status';
     if (h && now.mins >= toMins(h[0]) && now.mins < toMins(h[1])) {
       el.classList.add('open');
@@ -91,9 +100,10 @@
     }
     el.classList.add('closed');
     if (h && now.mins < toMins(h[0])) { el.textContent = 'Opens today at ' + fmtTime(toMins(h[0])) + ' · pre-order now'; return; }
-    for (let off = 1; off < 8; off++) {
-      const d = new Date(Date.UTC(now.y, now.m - 1, now.d + off)).getUTCDay();
-      if (C.hours[d]) { el.textContent = 'Opens ' + DOWFULL[d] + ' at ' + fmtTime(toMins(C.hours[d][0])) + ' · pre-order now'; return; }
+    for (let off = 1; off < 15; off++) {
+      const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + off)), d = dt.getUTCDay();
+      const hh = hoursOn(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), d);
+      if (hh && !isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) { el.textContent = 'Opens ' + DOWFULL[d] + ' at ' + fmtTime(toMins(hh[0])) + ' · pre-order now'; return; }
     }
   }
 
