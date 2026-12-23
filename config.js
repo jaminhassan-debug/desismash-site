@@ -64,7 +64,11 @@ window.DESI = {
   // Close single days without closing the whole site. Put dates here as "YYYY-MM-DD" (UK dates). On those days no slots are
   // offered and the page says the kitchen is closed today, but pre-orders for the other days still work. A date in the past
   // does nothing, so there is nothing to switch back on.
-  closedDates: ["2026-12-12"],
+  closedDates: ["2026-12-25", "2026-12-26"],   // Christmas weekend: Friday and Saturday closed
+  // One-off extra opening days (normally closed days), "YYYY-MM-DD": [open, close]. Past dates do nothing.
+  extraOpenDates: { "2026-12-28": ["17:00", "22:30"] },   // Monday 28 Dec opens as well
+  // A notice shown in the top bar and the "This weekend" block until the date in `until` has passed.
+  holidayNotice: { until: "2026-12-28", text: "Christmas weekend: closed Fri 25 and Sat 26 Dec. Open Sun 27 and Mon 28 Dec, 5 pm to 10:30 pm." },
   closedDateMessage: "The kitchen is closed today. You can still pre-order for another day.",
 
   // Delivery switch. on: false means COLLECTION ONLY: the delivery option, address form and fee calculator are hidden
