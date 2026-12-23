@@ -68,7 +68,18 @@ window.DESI = {
   // One-off extra opening days (normally closed days), "YYYY-MM-DD": [open, close]. Past dates do nothing.
   extraOpenDates: { "2026-12-28": ["17:00", "22:30"] },   // Monday 28 Dec opens as well
   // A notice shown in the top bar and the "This weekend" block until the date in `until` has passed.
-  holidayNotice: { until: "2026-12-28", text: "Christmas weekend: closed Fri 25 and Sat 26 Dec. Open Sun 27 and Mon 28 Dec, 5 pm to 10:30 pm." },
+  holidayNotice: {
+    until: "2026-12-28",
+    title: "Christmas weekend hours",
+    text: "Christmas weekend: closed Fri 25 and Sat 26 Dec. Open Sun 27 and Mon 28 Dec, 5 pm to 10:30 pm.",
+    // The four days shown in the hero and the This weekend block. open: false = closed, or [open, close] hours.
+    days: [
+      { label: "Fri 25 Dec", open: false },
+      { label: "Sat 26 Dec", open: false },
+      { label: "Sun 27 Dec", open: ["17:00", "22:30"] },
+      { label: "Mon 28 Dec", open: ["17:00", "22:30"] }
+    ]
+  },
   closedDateMessage: "The kitchen is closed today. You can still pre-order for another day.",
 
   // Delivery switch. on: false means COLLECTION ONLY: the delivery option, address form and fee calculator are hidden

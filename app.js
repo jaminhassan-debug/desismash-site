@@ -37,6 +37,22 @@
   // A short notice for a holiday period (config.js: holidayNotice), shown until its last date has passed.
   const holidayText = () => { const n = londonNow(), hn = C.holidayNotice; return hn && hn.text && dateKey(n.y, n.m, n.d) <= hn.until ? hn.text : ''; };
   const closedToday = () => { const n = londonNow(); return isClosedDate(n.y, n.m, n.d); };
+  // Holiday hours: a prominent card in the hero, a clearer hero hours line, and the four day cards in the This weekend block.
+  function renderHoliday() {
+    const hn = C.holidayNotice, active = !!holidayText() && hn && hn.days && hn.days.length;
+    const box = $('xmas'), hh = $('hero-hours'), days = document.querySelector('#hours .days'), head = document.querySelector('#hours .block-head h2');
+    if (!active) { if (box) box.hidden = true; return; }
+    const chip = (d) => '<div class="xd ' + (d.open ? 'is-open' : 'is-closed') + '"><b>' + esc(d.label) + '</b><span>' + (d.open ? 'Open ' + fmtTime(toMins(d.open[0])) + ' to ' + fmtTime(toMins(d.open[1])) : 'Closed') + '</span></div>';
+    if (box) {
+      box.innerHTML = '<p class="xt">' + esc(hn.title || 'Holiday hours') + '</p><div class="xg">' + hn.days.map(chip).join('') + '</div>' +
+        '<a class="pill solid" href="#menu">Pre-order for ' + esc(hn.days.filter((d) => d.open).map((d) => d.label.split(' ')[0]).join(' or ')) + '</a>';
+      box.hidden = false;
+    }
+    const open = hn.days.filter((d) => d.open);
+    if (hh && open.length) hh.textContent = open.map((d) => d.label.replace(/ \w+$/, '')).join(' & ') + ', ' + fmtTime(toMins(open[0].open[0])) + ' to ' + fmtTime(toMins(open[0].open[1])) + ' · Leicester';
+    if (head) head.textContent = hn.title || 'This weekend';
+    if (days) days.innerHTML = hn.days.map((d) => '<div class="day ' + (d.open ? 'is-open' : 'is-closed') + '"><b>' + esc(d.label.split(' ')[0]) + ' ' + esc(d.label.split(' ')[1]) + '</b><span>' + (d.open ? fmtTime(toMins(d.open[0])) + ' to ' + fmtTime(toMins(d.open[1])) : 'Closed') + '</span><small>' + (d.open ? 'Last orders ' + fmtTime(toMins(C.lastOrderTime)) : 'Back soon') + '</small></div>').join('');
+  }
   function showClosedToday() {
     const hn = $('hours-note'), ht = holidayText();
     if (hn) { hn.textContent = ht; hn.hidden = !ht; }
@@ -900,6 +916,7 @@
   else if (prelaunch()) { $('announce').textContent = launchMsg() + (C.announcement ? ' ' + C.announcement : ''); $('announce').hidden = false; document.body.classList.add('is-closed', 'is-prelaunch'); startLaunch(); }
   else if (isClosed()) { $('announce').textContent = closedMsg(); $('announce').hidden = false; document.body.classList.add('is-closed'); }
   else if (C.announcement) { $('announce').textContent = C.announcement; $('announce').hidden = false; }
+  renderHoliday();
   showClosedToday();
   $('join').href = C.whatsapp ? 'https://wa.me/' + C.whatsapp.replace(/\D/g, '') + '?text=' + encodeURIComponent('Hi Chef Hass, add me to the DesiSmash drop list') : '#';
   if (!C.whatsapp) $('join').setAttribute('aria-disabled', 'true');
