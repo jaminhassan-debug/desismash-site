@@ -37,7 +37,21 @@
   // A short notice for a holiday period (config.js: holidayNotice), shown until its last date has passed.
   const holidayText = () => { const n = londonNow(), hn = C.holidayNotice; return hn && hn.text && dateKey(n.y, n.m, n.d) <= hn.until ? hn.text : ''; };
   const closedToday = () => { const n = londonNow(); return isClosedDate(n.y, n.m, n.d); };
+  // Special pricing window (config.js: specialPricing). Applied once at load by changing the prices in C, so the menu, basket and
+  // order message all agree. The order database applies the same window and prices itself, and both end on `until` without anyone
+  // switching anything back. While it applies only the listed days can be ordered and the listed sides are removed.
+  const spActive = () => { const sp = C.specialPricing; if (!sp) return false; const t = Date.now(); return t >= Date.parse(sp.from) && t <= Date.parse(sp.until); };
+  if (spActive()) {
+    const sp = C.specialPricing, m = sp.multiplier || 1, r2 = (n) => Math.round(n * m * 100) / 100;
+    Object.keys(C.tiers).forEach((k) => { C.tiers[k].burger = r2(C.tiers[k].burger); C.tiers[k].meal = r2(C.tiers[k].meal); });
+    C.sides = C.sides.filter((x) => !(sp.hide || []).includes(x.id));
+    C.sides.forEach((x) => { x.price = r2(x.price); });
+  }
   // Holiday hours: a prominent card in the hero, a clearer hero hours line, and the four day cards in the This weekend block.
+  function showPriceNote() {
+    const n = $('price-note'); if (!n) return;
+    const on = spActive() && C.specialPricing.note; n.hidden = !on; if (on) n.textContent = C.specialPricing.note;
+  }
   function renderHoliday() {
     const hn = C.holidayNotice, active = !!holidayText() && hn && hn.days && hn.days.length;
     const box = $('xmas'), hh = $('hero-hours'), days = document.querySelector('#hours .days'), head = document.querySelector('#hours .block-head h2');
@@ -74,6 +88,7 @@
       const h = hoursOn(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), dow);
       if (!h) continue;
       if (isClosedDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())) continue;
+      if (spActive() && C.specialPricing.days && !C.specialPricing.days.includes(dateKey(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()))) continue;
       if (!pre && off === 0 && now.mins + C.minLeadMinutes > toMins(C.lastOrderTime)) continue;
       out.push({ off, dow, date: dt, open: toMins(h[0]), close: toMins(h[1]), today: !pre && off === 0, launchDay: pre && off === 0, launchMins: now.mins });
     }
@@ -126,6 +141,8 @@
   /* ---------- cart ---------- */
   let cart = [];
   try { cart = JSON.parse(localStorage.getItem('desismash-cart') || '[]'); } catch (e) { cart = []; }
+  // A basket saved under different prices is emptied once, so no line keeps an old price.
+  try { const mode = spActive() ? 'x' + (C.specialPricing.multiplier || 1) : 'x1'; if ((localStorage.getItem('desismash-pricing') || 'x1') !== mode) { cart = []; localStorage.setItem('desismash-pricing', mode); localStorage.setItem('desismash-cart', '[]'); } } catch (e) { /* storage unavailable */ }
   const save = () => { try { localStorage.setItem('desismash-cart', JSON.stringify(cart)); } catch (e) { /* storage unavailable */ } };
   const subtotal = () => cart.reduce((s, l) => s + l.unit * l.qty, 0);
   const count = () => cart.reduce((s, l) => s + l.qty, 0);
@@ -916,6 +933,7 @@
   else if (prelaunch()) { $('announce').textContent = launchMsg() + (C.announcement ? ' ' + C.announcement : ''); $('announce').hidden = false; document.body.classList.add('is-closed', 'is-prelaunch'); startLaunch(); }
   else if (isClosed()) { $('announce').textContent = closedMsg(); $('announce').hidden = false; document.body.classList.add('is-closed'); }
   else if (C.announcement) { $('announce').textContent = C.announcement; $('announce').hidden = false; }
+  showPriceNote();
   renderHoliday();
   showClosedToday();
   $('join').href = C.whatsapp ? 'https://wa.me/' + C.whatsapp.replace(/\D/g, '') + '?text=' + encodeURIComponent('Hi Chef Hass, add me to the DesiSmash drop list') : '#';

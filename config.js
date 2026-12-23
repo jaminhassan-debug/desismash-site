@@ -68,6 +68,18 @@ window.DESI = {
   // One-off extra opening days (normally closed days), "YYYY-MM-DD": [open, close]. Past dates do nothing.
   extraOpenDates: { "2026-12-28": ["17:00", "22:30"] },   // Monday 28 Dec opens as well
   // A notice shown in the top bar and the "This weekend" block until the date in `until` has passed.
+  // Special prices for one period. Between `from` and `until` (UTC times) burger, meal and side prices are multiplied, the `hide`
+  // sides are removed, and only the `days` can be ordered. It ends by itself. The order database holds the same window in
+  // site_settings key special_pricing (it sets the real order prices), so change both together.
+  specialPricing: {
+    from: "2026-12-24T00:00:00Z",
+    until: "2026-12-28T23:59:59Z",
+    multiplier: 2,
+    days: ["2026-12-27", "2026-12-28"],
+    hide: ["dip"],
+    note: "Christmas weekend prices: menu prices are double for Sunday 27 and Monday 28 December only."
+  },
+
   holidayNotice: {
     until: "2026-12-28",
     title: "Christmas weekend hours",
