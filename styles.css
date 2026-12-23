@@ -550,3 +550,19 @@ body.is-prelaunch .hero .status{display:none}
   .day span{font-size:.85rem}
   .day small{display:none}
 }
+
+/* ---- Holiday hours (shown only while config.holidayNotice is active) ---- */
+.xmas{background:#fff;color:#1a1210;border-radius:16px;padding:14px 16px;margin:12px 0 4px;max-width:560px;box-shadow:0 6px 24px rgba(0,0,0,.35);border-left:6px solid var(--brand)}
+.xmas .xt{margin:0 0 10px;font:700 .8rem/1.2 inherit;letter-spacing:.08em;text-transform:uppercase;color:var(--brand-dark)}
+.xmas .xg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.xd{border-radius:10px;padding:8px 6px;text-align:center;display:flex;flex-direction:column;gap:2px;font-size:.85rem}
+.xd b{font-size:.95rem}
+.xd.is-open{background:#e6f6ec;border:2px solid #0a7a3b;color:#064d25}
+.xd.is-closed{background:#f3f0ee;border:2px dashed #a8a09a;color:#6d645d}
+.xd.is-closed span{font-weight:800;color:#b00020;text-transform:uppercase;letter-spacing:.04em}
+.xd.is-open span{font-weight:700}
+.xmas .pill{display:inline-block}
+@media(max-width:560px){.xmas .xg{grid-template-columns:repeat(2,1fr)}}
+.day.is-closed{border-style:dashed;opacity:.65}
+.day.is-closed span{color:#b00020;font-weight:800;text-transform:uppercase}
+.day.is-open{border-color:#0a7a3b}
