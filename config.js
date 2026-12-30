@@ -116,7 +116,7 @@ window.DESI = {
   imageVersion: "20261103",
 
   // Banner above the header. Empty string hides it.
-  announcement: "Launch weekend: first 50 orders get a free dip pot",
+  announcement: "",   // optional one-line notice in the top bar. Empty = no bar.
 
   // Burgers that get the "Chef Hass recommends" badge (menu ids).
   recommended: ["og", "naga"],
