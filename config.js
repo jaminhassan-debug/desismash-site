@@ -68,6 +68,22 @@ window.DESI = {
   // One-off extra opening days (normally closed days), "YYYY-MM-DD": [open, close]. Past dates do nothing.
   extraOpenDates: { "2026-12-28": ["17:00", "22:30"] },   // Monday 28 Dec opens as well
   // A notice shown in the top bar and the "This weekend" block until the date in `until` has passed.
+  // Menu changes for single days ("YYYY-MM-DD", UK date). They apply on that date only and then stop by themselves:
+  // collectionOnly (no delivery), hideBurgers / hideSides (ids), hidePatties (patty ids), noMeals (burger only, no meal deals).
+  // The order database needs the matching rules in site_settings special_pricing, or orders can still arrive from old pages.
+  dayOverrides: [
+    {
+      date: "2027-01-01",
+      collectionOnly: true,
+      noMeals: true,
+      hideSides: ["fries", "naga-f", "loaded"],
+      hideBurgers: ["paneer"],
+      hidePatties: ["chicken-original", "chicken-desi"],
+      deliveryNote: "We are not delivering today. Collection is always free.",
+      note: "Today only: collection only, beef burgers only (no chicken or paneer) and no fries or meal deals."
+    }
+  ],
+
   // Special prices for one period. Between `from` and `until` (UTC times) burger, meal and side prices are multiplied, the `hide`
   // sides are removed, and only the `days` can be ordered. It ends by itself. The order database holds the same window in
   // site_settings key special_pricing (it sets the real order prices), so change both together.

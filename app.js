@@ -41,6 +41,14 @@
   // order message all agree. The order database applies the same window and prices itself, and both end on `until` without anyone
   // switching anything back. While it applies only the listed days can be ordered and the listed sides are removed.
   const spActive = () => { const sp = C.specialPricing; if (!sp) return false; const t = Date.now(); return t >= Date.parse(sp.from) && t <= Date.parse(sp.until); };
+  // One-day menu changes (config.js: dayOverrides, matched on the UK date). Applied at load, so they end at midnight by themselves.
+  // The order database holds the same rules in site_settings special_pricing (no_delivery, no_meals, hide, hide_patties).
+  const dayOvr = (() => { const n = londonNow(), k = dateKey(n.y, n.m, n.d); return (C.dayOverrides || []).find((o) => o.date === k) || null; })();
+  if (dayOvr) {
+    if (dayOvr.hideBurgers) C.burgers = C.burgers.filter((b) => !dayOvr.hideBurgers.includes(b.id));
+    if (dayOvr.hideSides) C.sides = C.sides.filter((x) => !dayOvr.hideSides.includes(x.id));
+    if (dayOvr.hidePatties) C.patties = C.patties.filter((p) => !dayOvr.hidePatties.includes(p.id));
+  }
   if (spActive()) {
     const sp = C.specialPricing, m = sp.multiplier || 1, r2 = (n) => Math.round(n * m * 100) / 100;
     Object.keys(C.tiers).forEach((k) => { C.tiers[k].burger = r2(C.tiers[k].burger); C.tiers[k].meal = r2(C.tiers[k].meal); });
@@ -50,7 +58,7 @@
   // Holiday hours: a prominent card in the hero, a clearer hero hours line, and the four day cards in the This weekend block.
   function showPriceNote() {
     const n = $('price-note'); if (!n) return;
-    const on = spActive() && C.specialPricing.note; n.hidden = !on; if (on) n.textContent = C.specialPricing.note;
+    const txt = [spActive() && C.specialPricing.note, dayOvr && dayOvr.note].filter(Boolean).join(' '); n.hidden = !txt; n.textContent = txt;
   }
   function renderHoliday() {
     const hn = C.holidayNotice, active = !!holidayText() && hn && hn.days && hn.days.length;
@@ -142,7 +150,7 @@
   let cart = [];
   try { cart = JSON.parse(localStorage.getItem('desismash-cart') || '[]'); } catch (e) { cart = []; }
   // A basket saved under different prices is emptied once, so no line keeps an old price.
-  try { const mode = spActive() ? 'x' + (C.specialPricing.multiplier || 1) : 'x1'; if ((localStorage.getItem('desismash-pricing') || 'x1') !== mode) { cart = []; localStorage.setItem('desismash-pricing', mode); localStorage.setItem('desismash-cart', '[]'); } } catch (e) { /* storage unavailable */ }
+  try { const mode = (spActive() ? 'x' + (C.specialPricing.multiplier || 1) : 'x1') + (dayOvr ? '|' + dayOvr.date : ''); if ((localStorage.getItem('desismash-pricing') || 'x1') !== mode) { cart = []; localStorage.setItem('desismash-pricing', mode); localStorage.setItem('desismash-cart', '[]'); } } catch (e) { /* storage unavailable */ }
   const save = () => { try { localStorage.setItem('desismash-cart', JSON.stringify(cart)); } catch (e) { /* storage unavailable */ } };
   const subtotal = () => cart.reduce((s, l) => s + l.unit * l.qty, 0);
   const count = () => cart.reduce((s, l) => s + l.qty, 0);
@@ -274,10 +282,10 @@
     let html = '';
     if (!b.veg) html += '<fieldset class="opt"><legend>Patty</legend><p class="fine patty-hint">The photo shows a beef patty. Choose beef or chicken below.</p>' + radios('patty', C.patties.map((p) => ({ label: p.label, note: p.note })), 1) + '</fieldset>';
     else html += '<p class="note-box patty-note">This burger has tawa-seared paneer instead of a meat patty. The photo is the paneer burger.</p>';
-    html += '<fieldset class="opt"><legend>Make it a meal?</legend>' + radios('meal', [
+    html += '<fieldset class="opt"' + (dayOvr && dayOvr.noMeals ? ' hidden' : '') + '><legend>Make it a meal?</legend>' + radios('meal', [
       { label: 'Burger only', price: money(t.burger) },
       { label: 'Meal deal', note: 'Burger, seasoned fries and a can', price: money(t.meal) }
-    ], 1) + '</fieldset>';
+    ], dayOvr && dayOvr.noMeals ? 0 : 1) + '</fieldset>';
     html += '<div id="meal-extra">' + selectHtml('o-fries', 'Fries seasoning', C.fries) + selectHtml('o-can', 'Can', C.cans) + '</div>';
     const hasS = b.sauces && b.sauces.length, hasR = b.remove && b.remove.length;
     if (hasS || hasR || (C.customise && C.customise.noteMax)) {
@@ -402,7 +410,7 @@
       '<h3>' + esc(b.name) + '</h3>' +
       '<div class="meta"><span class="tag">' + t.name + '</span>' + (b.veg ? '<span class="tag veg">Vegetarian</span>' : '') + heatHtml(b.heat) + '</div>' +
       '<p>' + esc(b.desc) + '</p>' +
-      '<div class="foot"><span class="price">' + money(t.burger) + '<small>meal ' + money(t.meal) + '</small></span>' +
+      '<div class="foot"><span class="price">' + money(t.burger) + (dayOvr && dayOvr.noMeals ? '' : '<small>meal ' + money(t.meal) + '</small>') + '</span>' +
       '<button class="btn primary" data-burger="' + b.id + '"' + (sold ? ' disabled' : '') + '>' + (soon ? 'Coming soon' : sold ? 'Sold out' : prelaunch() && !preorderOn() ? 'Coming soon' : isClosed() ? 'Closed' : addLabel()) + '</button></div></article>';
   }
   function renderBurgers() {
@@ -870,7 +878,7 @@
     renderCart();
   }
   async function loadSettings() {
-    if (collectionOnly()) return;   // the config switch wins over the database setting
+    if (collectionOnly() || (dayOvr && dayOvr.collectionOnly)) return;   // the config switch wins over the database setting
     const O = C.orders;
     if (!O || !O.url || !O.key) return;
     try {
@@ -943,7 +951,13 @@
   linkRow($('apps-row'), [['Uber Eats', 'Order on Uber Eats', C.apps.uberEats], ['Deliveroo', 'Order on Deliveroo', C.apps.deliveroo], ['Just Eat', 'Order on Just Eat', C.apps.justEat]]);
   linkRow($('social-row'), [['Instagram', 'Follow for weekly drops', C.social.instagram], ['TikTok', 'Watch the smash', C.social.tiktok], ['Facebook', 'Join the page', C.social.facebook]]);
   fillDays(); renderCart();
-  if (collectionOnly()) applyDelivery(false); else applyCopy(true);   // the page HTML holds the collection-only wording
+  if (collectionOnly()) applyDelivery(false);
+  else if (dayOvr && dayOvr.collectionOnly) {
+    // Delivery is off for today only: the same screen state as the kitchen's delivery switch, with wording for one day.
+    applyDelivery(false);
+    const put = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+    put('delivery-h', 'Collection only today'); put('delivery-p', dayOvr.deliveryNote || 'We are not delivering today. Collection is always free.'); put('coll-badge', 'Collection only today');
+  } else applyCopy(true);   // the page HTML holds the collection-only wording
   loadSettings();
   setInterval(loadSettings, 120000);
 })();
